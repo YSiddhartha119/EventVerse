@@ -714,4 +714,9 @@ async function boot() {
   server.listen(port, () => console.log(`🚀  EventVerse API  →  http://localhost:${port}`));
 }
 
-boot().catch(err => { console.error('Boot error:', err.message); process.exit(1); });
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
+if (isMain) {
+  boot().catch(err => { console.error('Boot error:', err.message); process.exit(1); });
+}
+
+export { app, server, io, boot, User, Event, SubEvent, Message, Announcement, myCache };

@@ -8,7 +8,11 @@
     "server": "node server/index.js",
     "start": "node server/index.js",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "npm run test:api",
+    "test:api": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
+    "test:e2e": "playwright test",
+    "test:all": "npm run test:api && npm run test:e2e"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
@@ -29,5 +33,11 @@
     "socket.io": "latest",
     "socket.io-client": "latest",
     "vite": "latest"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "jest": "^29.7.0",
+    "mongodb-memory-server": "^10.1.2",
+    "supertest": "^7.0.0"
   }
 }
