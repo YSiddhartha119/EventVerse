@@ -7,13 +7,13 @@ let mongod = null;
 
 /**
  * Connect Mongoose to an isolated test database.
- * Uses MONGO_URI if provided (e.g. GitHub Actions MongoDB service container),
- * otherwise spins up an ephemeral MongoMemoryServer instance locally.
+ * Uses TEST_MONGO_URI if provided (e.g. GitHub Actions MongoDB service container or local mongod),
+ * otherwise spins up an ephemeral MongoMemoryServer instance without touching .env Atlas MONGO_URI.
  */
 export async function connectTestDb() {
   if (mongoose.connection.readyState === 1) return;
 
-  const uri = process.env.TEST_MONGO_URI || process.env.MONGO_URI;
+  const uri = process.env.TEST_MONGO_URI;
   if (uri) {
     await mongoose.connect(uri);
     return;

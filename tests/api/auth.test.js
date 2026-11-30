@@ -5,7 +5,7 @@ import { connectTestDb, resetTestDb, disconnectTestDb, registerUser } from './he
 
 beforeAll(async () => {
   await connectTestDb();
-});
+}, 180000);
 
 beforeEach(async () => {
   await resetTestDb();

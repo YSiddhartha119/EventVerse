@@ -37,7 +37,7 @@ jobs:
       - name: Run Jest + Supertest API suite
         run: npm run test:api
         env:
-          MONGO_URI: mongodb://127.0.0.1:27017/eventverse_test
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/eventverse_test
           JWT_SECRET: ci-test-jwt-secret
 
   e2e-tests:

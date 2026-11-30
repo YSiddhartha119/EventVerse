@@ -12,7 +12,7 @@ describe('Events, RBAC Boundaries, Channels & Dashboard Cache API', () => {
 
   beforeAll(async () => {
     await connectTestDb();
-  });
+  }, 180000);
 
   beforeEach(async () => {
     await resetTestDb();
