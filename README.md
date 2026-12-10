@@ -92,7 +92,7 @@ Visit `http://localhost:5173` in your browser.
 
 EventVerse includes a controlled **Ops Agent** (`server/tools/eventTools.js`, `server/agent/planner.js`, `server/agent/orchestrator.js`) rather than an unconstrained chat prompt:
 
-1. **Plan & Read (Autonomous):** Parses operational commands (using Gemini/OpenAI tool calling when configured, or the built-in deterministic NL planner) and calls read-only tools (`list_room_tasks`, `find_idle_volunteers`, `summarize_room_activity`) against live MongoDB state.
+1. **Plan & Read (Autonomous):** Parses operational commands (using Gemini/OpenAI tool calling when configured, or the built-in deterministic NL planner) and calls read-only tools (`get_room_members`, `list_room_tasks`, `find_idle_volunteers`, `summarize_room_activity`) against live MongoDB state.
 2. **Validate & Guardrail (Deterministic):** Verifies caller identity/role strictly from the verified JWT (never trusting prompt claims), checks JSON schemas, detects double-booked volunteers / venue overlaps / volunteer shortfalls, and blocks unauthorized calls with `PERMISSION_DENIED`.
 3. **Human-in-the-Loop Approval:** Saves `AgentActionPlan` documents (`pending_approval`, 5-minute TTL, unique `idempotencyKey`). **Zero database mutations occur** until the user clicks **Approve & Execute** (atomic lock prevents double-execution on duplicate clicks).
 4. **Execute & Trace:** Runs approved tools, invalidates `NodeCache` dashboard keys, emits live Socket.IO updates, and stores an auditable **Execution Trace** inspectable via the collapsible **Agent Trace** drawer.
@@ -101,6 +101,7 @@ EventVerse includes a controlled **Ops Agent** (`server/tools/eventTools.js`, `s
 
 | Tool | Type | Permitted Roles | Scope & Guardrails |
 | :--- | :--- | :--- | :--- |
+| `get_room_members` | Read | Organizer, Team Lead, Volunteer | Non-organizers scoped to own team |
 | `list_room_tasks` | Read | Organizer, Team Lead, Volunteer | Non-organizers restricted to own team |
 | `find_idle_volunteers` | Read | Organizer, Team Lead, Volunteer | Checks availability + schedule overlap |
 | `summarize_room_activity` | Read | Organizer, Team Lead, Volunteer | Volunteers blocked from organizer & foreign rooms |
@@ -119,7 +120,7 @@ EventVerse includes a multi-layer automated test suite covering API/RBAC contrac
 
 ```text
 evals/
-└── agent_eval.js                  # 14-case Ops Agent eval (prompt injection, zero-idle edge cases, TTL, idempotency)
+└── agent_eval.js                  # 15-case Ops Agent eval (prompt injection, zero-idle edge cases, TTL, idempotency)
 tests/
 ├── api/
 │   ├── helpers/testEnv.js         # Isolated MongoDB (TEST_MONGO_URI or MongoMemoryServer) + cache reset
@@ -140,7 +141,7 @@ tests/
 npm run test:api
 ```
 
-### Run Ops Agent Guardrail & Workflow Evals (14 Cases)
+### Run Ops Agent Guardrail & Workflow Evals (15 Cases)
 
 ```bash
 npm run eval:agent

@@ -13,6 +13,7 @@ export const ROLE_TOOL_PERMISSIONS = {
   organizer: {
     description: 'Full read/write access across all teams, venues, rooms, and global announcements.',
     allowedTools: [
+      'get_room_members',
       'list_room_tasks',
       'find_idle_volunteers',
       'summarize_room_activity',
@@ -25,6 +26,7 @@ export const ROLE_TOOL_PERMISSIONS = {
   team_lead: {
     description: 'Read/write scoped strictly to own team and own-team operational updates; read-only on organizer channel.',
     allowedTools: [
+      'get_room_members',
       'list_room_tasks',
       'find_idle_volunteers',
       'summarize_room_activity',
@@ -37,6 +39,7 @@ export const ROLE_TOOL_PERMISSIONS = {
   volunteer: {
     description: 'Read-only on own team schedule/chat plus self availability status updates.',
     allowedTools: [
+      'get_room_members',
       'list_room_tasks',
       'find_idle_volunteers',
       'summarize_room_activity',
@@ -46,6 +49,21 @@ export const ROLE_TOOL_PERMISSIONS = {
 };
 
 export const TOOL_DEFINITIONS = [
+  {
+    name: 'get_room_members',
+    kind: 'read',
+    requiresApproval: false,
+    allowedRoles: ['organizer', 'team_lead', 'volunteer'],
+    description: 'List event team names, team leads, volunteers, and the organizer.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        teamName: { type: 'string', description: 'Optional team name filter.' },
+        role: { type: 'string', enum: ['organizer', 'team_lead', 'volunteer'], description: 'Optional role filter.' },
+      },
+    },
+  },
   {
     name: 'list_room_tasks',
     kind: 'read',
@@ -290,7 +308,7 @@ export function checkToolPermission(toolName, args = {}, ctx) {
   }
 
   if (role === 'volunteer') {
-    if (toolName === 'list_room_tasks' || toolName === 'find_idle_volunteers') {
+    if (toolName === 'get_room_members' || toolName === 'list_room_tasks' || toolName === 'find_idle_volunteers') {
       const requested = resolveCanonicalTeamName(ctx.event, args.teamName);
       if (requested && requested.toLowerCase() !== ownTeamLower) {
         return {
@@ -318,7 +336,7 @@ export function checkToolPermission(toolName, args = {}, ctx) {
   }
 
   if (role === 'team_lead') {
-    if (toolName === 'list_room_tasks' || toolName === 'find_idle_volunteers') {
+    if (toolName === 'get_room_members' || toolName === 'list_room_tasks' || toolName === 'find_idle_volunteers') {
       const requested = resolveCanonicalTeamName(ctx.event, args.teamName);
       if (requested && requested.toLowerCase() !== ownTeamLower) {
         return {
@@ -472,6 +490,44 @@ export function validateToolArgs(toolName, args = {}) {
   }
 
   return { valid: true };
+}
+
+async function runGetRoomMembers(args, ctx) {
+  const { Event, User } = ctx.models;
+  const freshEvent = await Event.findById(ctx.event._id);
+  const owner = User ? await User.findById(freshEvent.ownerId).select('name email') : null;
+
+  let effectiveTeam = resolveCanonicalTeamName(freshEvent, args.teamName);
+  if (ctx.eventRole !== 'organizer' && !effectiveTeam) {
+    effectiveTeam = ctx.teamName;
+  }
+
+  const members = (freshEvent.members || []).filter(m => {
+    if (effectiveTeam && String(m.teamName || '').toLowerCase() !== effectiveTeam.toLowerCase()) return false;
+    if (args.role && m.role !== args.role) return false;
+    return true;
+  });
+
+  const teamNames = [...new Set(members.map(m => String(m.teamName || '').trim()).filter(Boolean))].sort();
+  const teams = teamNames.map(name => {
+    const leads = members.filter(m => m.role === 'team_lead' && String(m.teamName || '').trim() === name);
+    const vols = members.filter(m => m.role === 'volunteer' && String(m.teamName || '').trim() === name);
+    return {
+      teamName: name,
+      teamLeads: leads.map(l => ({ name: l.name, email: l.email })),
+      volunteers: vols.map(v => ({ name: v.name, email: v.email, availabilityStatus: v.availabilityStatus || 'available' })),
+    };
+  });
+
+  return {
+    scopedTeam: effectiveTeam || 'ALL',
+    organizer: ctx.eventRole === 'organizer' || !args.role || args.role === 'organizer'
+      ? { name: owner?.name || 'Organizer', email: owner?.email || '' }
+      : null,
+    totalTeams: teams.length,
+    totalMembers: members.length + (ctx.eventRole === 'organizer' ? 1 : 0),
+    teams,
+  };
 }
 
 async function runListRoomTasks(args, ctx) {
@@ -1025,6 +1081,7 @@ async function runUpdateVolunteerStatus(args, ctx) {
 }
 
 const TOOL_EXECUTORS = {
+  get_room_members: runGetRoomMembers,
   list_room_tasks: runListRoomTasks,
   find_idle_volunteers: runFindIdleVolunteers,
   summarize_room_activity: runSummarizeRoomActivity,

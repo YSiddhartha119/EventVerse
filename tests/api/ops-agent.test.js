@@ -62,13 +62,13 @@ describe('Ops Agent API — Planning, RBAC Guardrails, Approval Idempotency & Tr
     await disconnectTestDb();
   });
 
-  test('GET /agent/tools exposes role permissions and 7 scoped tools', async () => {
+  test('GET /agent/tools exposes role permissions and 8 scoped tools', async () => {
     const res = await request(app)
       .get(`/api/events/${eventId}/agent/tools`)
       .set('Authorization', `Bearer ${volToken}`);
     expect(res.status).toBe(200);
     expect(res.body.role).toBe('volunteer');
-    expect(res.body.tools).toHaveLength(7);
+    expect(res.body.tools).toHaveLength(8);
   });
 
   test('runs controlled plan loop without mutating DB, then executes safely and idempotently on approve', async () => {

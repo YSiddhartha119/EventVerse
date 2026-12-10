@@ -672,7 +672,7 @@ const buildAgentContext = (req) => ({
   event: req.event,
   eventRole: req.eventRole,
   teamName: req.teamName,
-  models: { Event, SubEvent, Message, Announcement, AgentActionPlan },
+  models: { User, Event, SubEvent, Message, Announcement, AgentActionPlan },
   myCache,
   io,
   sid,

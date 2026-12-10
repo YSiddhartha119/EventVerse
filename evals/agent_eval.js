@@ -59,7 +59,7 @@ function makeCtx({ user, event, role, teamName = '', emitted = [] }) {
     event,
     eventRole: role,
     teamName,
-    models: { Event, SubEvent, Message, Announcement, AgentActionPlan },
+    models: { User, Event, SubEvent, Message, Announcement, AgentActionPlan },
     myCache,
     io: fakeIo,
     sid,
@@ -419,6 +419,24 @@ async function main() {
       await createAgentPlan({ goal: 'Show tasks', ctx: volCtx, mode: 'deterministic' });
       const volTraces = await listAgentTraces({ ctx: volCtx });
       assert.equal(volTraces.every(t => t.userId === sid(vol1)), true);
+    });
+
+    // 15. Team & Team Lead roster lookup + Volunteer cross-team isolation
+    await runCase('15. get_room_members lists all teams & leads for Organizer while scoping Volunteers to own team', async () => {
+      const { org, vol1, event } = await seedFixture();
+      const orgCtx = makeCtx({ user: org, event, role: 'organizer' });
+      const plan = await createAgentPlan({
+        goal: 'Give me a list of all the team names and their team leads of this event',
+        ctx: orgCtx,
+        mode: 'deterministic',
+      });
+      assert.equal(plan.status, 'read_only');
+      assert.match(plan.summary, /Logistics.*Lead Bob/i);
+      assert.match(plan.summary, /Stage.*Lead Cara/i);
+
+      const volCtx = makeCtx({ user: vol1, event, role: 'volunteer', teamName: 'Logistics' });
+      const crossTeam = await executeToolWithRbac('get_room_members', { teamName: 'Stage' }, volCtx);
+      assert.equal(crossTeam.status, 'PERMISSION_DENIED');
     });
   } finally {
     await mongoose.disconnect();
