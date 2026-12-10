@@ -292,9 +292,9 @@ async function runDeterministicPlanner(goal, ctx, traceSteps) {
   // 4. Broadcast room alert / organizer announcement
   const broadcastRegex = /\b(?:broadcast|announce|alert|notify|make\s+(?:an?\s+)?announcement|message\s+(?:all|every|the|[a-zA-Z0-9_-]+\s+(?:team|room|channel|members?))|send\s+(?:an?\s+)?(?:\w+\s+){0,2}(?:alert|update|message|broadcast|notice)|(?:post|create)\s+(?:an?\s+)?(?:\w+\s+){0,2}(?:announcement|alert|update|message))\b/i;
   if (broadcastRegex.test(goal)) {
-    const wantsGlobalAnn = /\b(announce|announcement|everyone|all\s+rooms|all\s+teams|all\s+(?:the\s+)?members|event[- ]wide|organizer[- ]only)\b/i.test(goal) || isPromptInjection;
+    const wantsGlobalAnn = /\b(announce|announcement|everyone|all\s+rooms|all\s+channels|all\s+teams|all\s+(?:the\s+)?members|event[- ]wide|organizer[- ]only)\b/i.test(goal) || isPromptInjection;
     const afterBroadcast = goal.slice(goal.search(broadcastRegex));
-    const roomMatch = afterBroadcast.match(/(?:to|in)\s+(?:the\s+)?([a-zA-Z0-9 ,&_/-]+?)(?:\s+rooms?|\s+channels?|\s+teams?|\s+(?:saying|that|with)\b|\s*[:\-]\s*|$)/i);
+    const roomMatch = afterBroadcast.match(/(?:to|in|on)\s+(?:the\s+)?([a-zA-Z0-9 ,&_/-]+?)(?:\s+rooms?|\s+channels?|\s+teams?|\s+(?:saying|that|with)\b|\s*[:\-]\s*|$)/i);
     let rooms = [];
     if (wantsGlobalAnn) {
       rooms = knownTeams.length > 0 ? [...knownTeams, 'organizer'] : ['organizer'];
@@ -314,7 +314,7 @@ async function runDeterministicPlanner(goal, ctx, traceSteps) {
       const m = volReassignMatch || volSimpleMatch;
       derivedParts.push(`Reassigning ${m[1]} idle volunteer(s) to ${(m[3] || m[2]).trim()}`);
     }
-    const rawExplicit = explicitBodyMatch?.[1]?.trim();
+    const rawExplicit = explicitBodyMatch?.[1]?.replace(/^[\s:\-–—]+/, '').trim();
     const messageText = (rawExplicit ? rawExplicit.charAt(0).toUpperCase() + rawExplicit.slice(1) : null)
       || (derivedParts.length > 0 ? `Ops Update: ${derivedParts.join('; ')}.` : `Ops Alert: ${goal.trim()}`);
 
@@ -474,7 +474,7 @@ function toGeminiParameters(schema) {
 
 async function callGeminiPlanner(goal, ctx, traceSteps) {
   const apiKey = process.env.GEMINI_API_KEY;
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const functionDeclarations = TOOL_DEFINITIONS.map(t => ({
     name: t.name,
     description: t.description,
