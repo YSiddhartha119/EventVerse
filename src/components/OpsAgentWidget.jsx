@@ -4,16 +4,20 @@ import { api } from '../lib/api';
 const STATUS_BADGE = {
   pending_approval: { label: 'Pending Approval', cls: 'ops-pill-pending' },
   executed: { label: 'Executed', cls: 'ops-pill-executed' },
-  blocked: { label: 'Blocked by Guardrails', cls: 'ops-pill-blocked' },
-  rejected: { label: 'Rejected', cls: 'ops-pill-muted' },
-  expired: { label: 'Expired (5m TTL)', cls: 'ops-pill-muted' },
-  read_only: { label: 'Read Only', cls: 'ops-pill-read' },
+  blocked: { label: 'Blocked by Permissions', cls: 'ops-pill-blocked' },
+  rejected: { label: 'Cancelled', cls: 'ops-pill-muted' },
+  expired: { label: 'Expired', cls: 'ops-pill-muted' },
+  read_only: { label: 'Answer', cls: 'ops-pill-read' },
 };
 
 function getRolePresets(event) {
   const team = event.teamName || 'Stage Crew';
   if (event.role === 'organizer') {
     return [
+      {
+        label: 'List Teams & Leads',
+        prompt: 'Give me a list of all the team names and their team leads of this event.',
+      },
       {
         label: 'Rain Contingency Plan',
         prompt:
@@ -25,8 +29,8 @@ function getRolePresets(event) {
           'Create a 3-item checklist for Stage Crew: sound check, lighting calibration, and barricade check.',
       },
       {
-        label: 'Audit Idle Volunteers',
-        prompt: 'Which volunteers are idle right now and summarize organizer channel activity?',
+        label: 'Broadcast Reminder',
+        prompt: 'Message all the members of this event to be present at the main auditorium at 6:00 pm sharp.',
       },
     ];
   }
@@ -70,24 +74,23 @@ export const AgentTraceDrawer = ({ trace, idempotencyKey, defaultOpen = false })
         aria-expanded={open}
       >
         <span>
-          🔍 Agent Trace ({steps.length} step{steps.length === 1 ? '' : 's'} · {trace.totalLatencyMs ?? 0} ms ·{' '}
-          {trace.provider || 'hybrid-deterministic'})
+          Technical Details ({steps.length} step{steps.length === 1 ? '' : 's'} · {trace.totalLatencyMs ?? 0} ms)
         </span>
-        <span>{open ? 'Hide ▲' : 'Inspect ▼'}</span>
+        <span>{open ? 'Hide ▲' : 'View ▼'}</span>
       </button>
 
       {open && (
         <div className="ops-trace-drawer" data-testid="agent-trace-drawer">
           <div className="ops-trace-meta">
             <span>
-              <strong>Model:</strong> {trace.model || 'rule-assisted-nl-planner'}
+              <strong>Engine:</strong> {trace.model || 'rule-assisted-nl-planner'} ({trace.provider || 'hybrid'})
             </span>
             <span>
               <strong>Tokens:</strong> {tokens.totalTokens ?? 0} ({tokens.promptTokens ?? 0} in /{' '}
               {tokens.completionTokens ?? 0} out)
             </span>
             <span>
-              <strong>Total Latency:</strong> {trace.totalLatencyMs ?? 0} ms
+              <strong>Latency:</strong> {trace.totalLatencyMs ?? 0} ms
             </span>
             {idempotencyKey && (
               <span>
@@ -102,7 +105,7 @@ export const AgentTraceDrawer = ({ trace, idempotencyKey, defaultOpen = false })
           </div>
 
           {steps.length === 0 ? (
-            <p style={{ color: '#9ca3af' }}>No tool calls recorded.</p>
+            <p style={{ color: '#9ca3af' }}>No steps recorded.</p>
           ) : (
             steps.map(s => (
               <div key={`${s.step}-${s.tool}`} className="ops-trace-step">
@@ -163,7 +166,7 @@ const OpsAgentWidget = ({ event, onPlanExecuted, compact = false }) => {
         body: JSON.stringify({ goal }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to generate plan');
+      if (!res.ok) throw new Error(data.error || 'Failed to process request');
       setPlan(data);
     } catch (err) {
       setError(err.message);
@@ -182,7 +185,7 @@ const OpsAgentWidget = ({ event, onPlanExecuted, compact = false }) => {
         body: JSON.stringify({ idempotencyKey: plan.idempotencyKey }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to execute plan');
+      if (!res.ok) throw new Error(data.error || 'Failed to execute actions');
       setPlan(data.plan);
       setReplayNotice(Boolean(data.idempotentReplay));
       if (onPlanExecuted) onPlanExecuted(data.plan);
@@ -200,10 +203,10 @@ const OpsAgentWidget = ({ event, onPlanExecuted, compact = false }) => {
     try {
       const res = await api(`/events/${event.id}/agent/plans/${plan.id}/reject`, {
         method: 'POST',
-        body: JSON.stringify({ reason: 'Rejected by operator in UI' }),
+        body: JSON.stringify({ reason: 'Cancelled by user in UI' }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to reject plan');
+      if (!res.ok) throw new Error(data.error || 'Failed to cancel action plan');
       setPlan(data);
     } catch (err) {
       setError(err.message);
@@ -213,20 +216,21 @@ const OpsAgentWidget = ({ event, onPlanExecuted, compact = false }) => {
   };
 
   const badge = plan ? STATUS_BADGE[plan.status] || STATUS_BADGE.read_only : null;
+  const isReadOnlyResponse = plan?.status === 'read_only';
 
   return (
     <div className="ops-agent-card" data-testid="ops-agent-widget">
       <div className="ops-agent-header">
         <div>
           <div className="ops-agent-title-row">
-            <h3 style={{ margin: 0 }}>⚡ Ops Agent Command Bar</h3>
-            <span className="ops-pill ops-pill-read">
-              JWT Scope: {event.role === 'team_lead' ? `Team Lead (${event.teamName})` : event.role}
+            <span className="astra-badge">✦ ASTRA AI</span>
+            <span className="ops-pill ops-pill-muted" style={{ textTransform: 'capitalize' }}>
+              {event.role === 'team_lead' ? `Team Lead · ${event.teamName}` : event.role}
             </span>
           </div>
           {!compact && (
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.3rem' }}>
-              Controlled loop: Read live state → Validate conflicts &amp; JWT RBAC → Preview Action Plan → Execute on approval.
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginTop: '0.45rem' }}>
+              Ask questions about teams and schedules, or request bulk updates with built-in approval safety.
             </p>
           )}
         </div>
@@ -238,13 +242,13 @@ const OpsAgentWidget = ({ event, onPlanExecuted, compact = false }) => {
         <input
           type="text"
           className="form-control ops-command-input"
-          aria-label="Operational goal"
-          placeholder="Type an operational goal (e.g., Shift Stage B tasks to Auditorium 2, reassign 3 idle Logistics volunteers...)"
+          aria-label="Ask ASTRA AI"
+          placeholder="Ask ASTRA AI anything (e.g., Who are the team leads? or Message all members to meet at Main Auditorium at 6 PM)"
           value={goal}
           onChange={e => setGoal(e.target.value)}
         />
         <button type="submit" className="btn btn-primary" disabled={planning || !goal.trim()}>
-          {planning ? 'Planning…' : 'Plan Workflow'}
+          {planning ? 'Thinking…' : 'Ask ASTRA'}
         </button>
       </form>
 
@@ -263,24 +267,33 @@ const OpsAgentWidget = ({ event, onPlanExecuted, compact = false }) => {
 
       {plan && (
         <div className="ops-plan-card" data-testid="ops-action-plan-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <div>
-              <strong>Action Plan</strong>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.2rem' }}>{plan.summary}</p>
-            </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+            <strong style={{ fontSize: '0.95rem', color: 'var(--text-secondary)' }}>
+              {isReadOnlyResponse ? 'ASTRA AI Reply' : 'Proposed Action Plan'}
+            </strong>
             {badge && <span className={`ops-pill ${badge.cls}`}>{badge.label}</span>}
           </div>
 
-          {plan.readSnapshots?.activity?.digest && (
-            <div className="ops-alert-box ops-pill-read" style={{ textTransform: 'none', fontWeight: 400, display: 'block' }}>
-              <strong>Channel Digest ({plan.readSnapshots.activity.channel}):</strong>{' '}
+          {isReadOnlyResponse ? (
+            <div className="ops-answer-banner" data-testid="astra-read-response">
+              <p className="ops-answer-text">{plan.summary}</p>
+            </div>
+          ) : (
+            <p style={{ color: 'var(--text-primary)', fontSize: '1.02rem', fontWeight: 500, margin: 0 }}>
+              {plan.summary}
+            </p>
+          )}
+
+          {plan.readSnapshots?.activity?.digest && isReadOnlyResponse && !plan.summary.includes(plan.readSnapshots.activity.digest) && (
+            <div className="ops-alert-box ops-pill-read" style={{ textTransform: 'none', fontWeight: 400, display: 'block', marginTop: '0.85rem' }}>
+              <strong>Channel Summary ({plan.readSnapshots.activity.channel}):</strong>{' '}
               {plan.readSnapshots.activity.digest}
             </div>
           )}
 
           {plan.conflicts?.length > 0 && (
             <div className="ops-alert-box ops-alert-warning" data-testid="ops-conflicts-alert">
-              <strong>Conflict &amp; Boundary Checks:</strong>
+              <strong>Conflict &amp; Availability Warnings:</strong>
               <ul className="ops-mutation-list">
                 {plan.conflicts.map((c, idx) => (
                   <li key={idx}>{c}</li>
@@ -291,12 +304,12 @@ const OpsAgentWidget = ({ event, onPlanExecuted, compact = false }) => {
 
           {plan.blockedActions?.length > 0 && (
             <div className="ops-alert-box ops-alert-danger" data-testid="ops-guardrail-blocks">
-              <strong>RBAC / Safety Guardrails Blocked Action(s):</strong>
+              <strong>Action Blocked by Permissions:</strong>
               <ul className="ops-mutation-list">
                 {plan.blockedActions.map((b, idx) => (
                   <li key={idx}>
                     <code>{b.tool}</code> [{b.code}]: {b.reason}{' '}
-                    {b.escalationTarget && <em>(Escalate to: {b.escalationTarget})</em>}
+                    {b.escalationTarget && <em>(Ask: {b.escalationTarget})</em>}
                   </li>
                 ))}
               </ul>
@@ -309,18 +322,18 @@ const OpsAgentWidget = ({ event, onPlanExecuted, compact = false }) => {
                 <div key={action.actionId} className="ops-action-item">
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
                     <strong>{action.label}</strong>
-                    <code>{action.tool}</code>
+                    <span className="ops-pill ops-pill-muted">{action.tool}</span>
                   </div>
-                  <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+                  <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
                     {action.description}
                   </p>
                   {(action.preview?.dbMutations?.length > 0 || action.preview?.socketEvents?.length > 0) && (
                     <ul className="ops-mutation-list">
                       {(action.preview?.dbMutations || []).map((m, i) => (
-                        <li key={`db-${i}`}>DB: {m}</li>
+                        <li key={`db-${i}`}>{m}</li>
                       ))}
                       {(action.preview?.socketEvents || []).map((s, i) => (
-                        <li key={`sock-${i}`}>Socket.IO: {s}</li>
+                        <li key={`sock-${i}`}>Live update: {s}</li>
                       ))}
                     </ul>
                   )}
@@ -331,21 +344,20 @@ const OpsAgentWidget = ({ event, onPlanExecuted, compact = false }) => {
 
           {plan.status === 'executed' && (
             <div className="ops-alert-box ops-alert-success" data-testid="ops-executed-banner">
-              <strong>Executed safely</strong> by {plan.approvedBy}
-              {replayNotice ? ' (idempotent replay — duplicate mutations prevented)' : ''}. Affected caches invalidated
-              and Socket.IO updates emitted.
+              <strong>Done!</strong> Executed by {plan.approvedBy}
+              {replayNotice ? ' (already applied — duplicate avoided)' : ''}. All updates are now live.
             </div>
           )}
 
           {plan.status === 'pending_approval' && (
             <div className="ops-plan-footer">
-              <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                Zero DB writes run until confirmed. Expires at{' '}
-                {plan.expiresAt ? new Date(plan.expiresAt).toLocaleTimeString() : '5m'}.
+              <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                Nothing changes until you approve · Expires at{' '}
+                {plan.expiresAt ? new Date(plan.expiresAt).toLocaleTimeString() : '5m'}
               </span>
               <div style={{ display: 'flex', gap: '0.75rem' }}>
                 <button type="button" className="btn btn-danger btn-sm" onClick={handleReject} disabled={deciding}>
-                  Reject
+                  Cancel
                 </button>
                 <button type="button" className="btn btn-primary btn-sm" onClick={handleApprove} disabled={deciding}>
                   {deciding ? 'Executing…' : 'Approve & Execute'}

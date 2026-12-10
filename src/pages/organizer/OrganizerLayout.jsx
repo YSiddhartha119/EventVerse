@@ -34,7 +34,7 @@ const OrganizerLayout = ({ event, setEvent }) => {
 
   const links = [
     { label: 'Dashboard', path: `${basePath}/dashboard`, Icon: LayoutDashboard },
-    { label: 'Ops Agent', path: `${basePath}/ops-agent`, Icon: OpsBolt },
+    { label: 'ASTRA AI', path: `${basePath}/ops-agent`, Icon: OpsBolt },
     { label: 'Schedule', path: `${basePath}/schedule`, Icon: CalendarDays },
     { label: 'Teams', path: `${basePath}/teams`, Icon: Users },
     { label: 'Announcements', path: `${basePath}/announcements`, Icon: Bell },

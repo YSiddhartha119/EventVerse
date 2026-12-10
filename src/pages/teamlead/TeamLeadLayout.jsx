@@ -29,7 +29,7 @@ const TeamLeadLayout = ({ event }) => {
 
   const links = [
     { label: 'Dashboard', path: `${basePath}/dashboard`, Icon: LayoutDashboard },
-    { label: 'Ops Agent', path: `${basePath}/ops-agent`, Icon: OpsBolt },
+    { label: 'ASTRA AI', path: `${basePath}/ops-agent`, Icon: OpsBolt },
     { label: 'My Team', path: `${basePath}/team`, Icon: Users },
     { label: 'Schedule', path: `${basePath}/schedule`, Icon: CalendarDays },
     { label: 'Messages', path: `${basePath}/messages`, Icon: MessageSquare },
