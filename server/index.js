@@ -308,10 +308,20 @@ app.post('/api/auth/register', async (req, res) => {
 
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, globalRole, role } = req.body;
+    const requestedRole = globalRole || role;
+    if (requestedRole && !ROLES.includes(requestedRole)) {
+      return res.status(400).json({ error: 'Invalid role.' });
+    }
     const user = await User.findOne({ email: email?.toLowerCase() });
     if (!user || !(await bcrypt.compare(password ?? '', user.password))) {
       return res.status(401).json({ error: 'Incorrect email or password.' });
+    }
+    if (requestedRole && user.globalRole !== requestedRole) {
+      const formatRole = r => (r === 'team_lead' ? 'Team Lead' : r.charAt(0).toUpperCase() + r.slice(1));
+      return res.status(403).json({
+        error: `This account is registered as ${formatRole(user.globalRole)}. Go back and select "${formatRole(user.globalRole)}" to sign in.`,
+      });
     }
     res.json({ token: tokenFor(user), user: userOut(user) });
   } catch (err) {

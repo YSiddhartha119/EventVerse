@@ -23,7 +23,7 @@ const Auth = () => {
     try {
       const endpoint = isLogin ? '/auth/login' : '/auth/register';
       const body = isLogin 
-        ? { email: formData.email, password: formData.password }
+        ? { email: formData.email, password: formData.password, globalRole: role }
         : { ...formData, globalRole: role };
         
       const res = await fetch(`/api${endpoint}`, {
@@ -85,12 +85,17 @@ const Auth = () => {
     );
   }
 
+  const roleLabel = role === 'team_lead' ? 'Team Lead' : role.charAt(0).toUpperCase() + role.slice(1);
+
   return (
     <div className="auth-container">
       <button className="back-btn" onClick={() => setRole('')}>
         ← Back to roles
       </button>
       <div className="auth-form-card">
+        <div style={{ textAlign: 'center', marginBottom: '0.75rem' }}>
+          <span className={`badge badge-${role}`}>{roleLabel}</span>
+        </div>
         <h2>{isLogin ? 'Welcome Back' : 'Create Account'}</h2>
         {error && <div className="error-msg">{error}</div>}
         

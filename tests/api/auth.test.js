@@ -163,6 +163,33 @@ describe('Health & Auth API (/api/health, /api/auth/*, /api/me)', () => {
       expect(unknownUser.status).toBe(401);
     });
 
+    test('enforces selected globalRole on login when provided while keeping omitted role compatible', async () => {
+      await registerUser({
+        name: 'Rohan Kulkarni',
+        email: 'rohan.role@iiita.ac.in',
+        password: 'StrongPass99',
+        globalRole: 'team_lead',
+      });
+
+      const invalidRoleRes = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'rohan.role@iiita.ac.in', password: 'StrongPass99', globalRole: 'admin' });
+      expect(invalidRoleRes.status).toBe(400);
+
+      const mismatchRes = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'rohan.role@iiita.ac.in', password: 'StrongPass99', globalRole: 'volunteer' });
+      expect(mismatchRes.status).toBe(403);
+      expect(mismatchRes.body.error).toMatch(/registered as/i);
+
+      const matchingRes = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'rohan.role@iiita.ac.in', password: 'StrongPass99', globalRole: 'team_lead' });
+      expect(matchingRes.status).toBe(200);
+      expect(matchingRes.body.token).toBeTruthy();
+      expect(matchingRes.body.user.globalRole).toBe('team_lead');
+    });
+
     test('rejects missing, malformed, and forged JWT tokens on GET /api/me with 401', async () => {
       const noHeader = await request(app).get('/api/me');
       expect(noHeader.status).toBe(401);

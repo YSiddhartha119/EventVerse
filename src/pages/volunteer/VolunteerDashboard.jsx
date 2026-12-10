@@ -59,11 +59,11 @@ const VolunteerDashboard = ({ event }) => {
         </div>
       </div>
 
-      <div className="card" style={{ marginBottom: '2rem', background: 'var(--primary-ultra-light)' }}>
-        <h3 style={{ color: 'var(--primary-dark)', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+      <div className="card" style={{ marginBottom: '1.5rem', background: 'var(--primary-ultra-light)', borderColor: 'rgba(139, 92, 246, 0.3)' }}>
+        <h3 style={{ color: 'var(--text-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           🛡️ Team: {event.teamName} 
         </h3>
-        <p style={{ marginTop: '0.5rem', color: 'var(--primary)' }}>
+        <p style={{ marginTop: '0.35rem', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
           Assigned role: Volunteer
         </p>
       </div>

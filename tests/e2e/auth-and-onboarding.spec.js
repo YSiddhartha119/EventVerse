@@ -50,4 +50,29 @@ test.describe('Authentication & Organizer Onboarding E2E', () => {
     await expect(page.locator('.banner-content h1')).toHaveText(eventTitle);
     await expect(page.locator('.stats-grid')).toContainText('Total Members');
   });
+
+  test('blocks signing in as Volunteer with Organizer credentials', async ({ page, request }) => {
+    const id = uniqueSuffix();
+    const email = `e2e_role_lock_${id}@iiita.ac.in`;
+
+    const regRes = await request.post('/api/auth/register', {
+      data: {
+        name: 'Role Locked Organizer',
+        email,
+        password: 'Password123!',
+        globalRole: 'organizer',
+      },
+    });
+    expect(regRes.status()).toBe(201);
+
+    await page.goto('/login');
+    await page.getByText("I'm a Volunteer").click();
+
+    await page.locator('input[placeholder="yourname@iiita.ac.in"]').fill(email);
+    await page.locator('input[type="password"]').fill('Password123!');
+    await page.getByRole('button', { name: 'Sign In' }).click();
+
+    await expect(page.locator('.error-msg')).toContainText(/registered as.*Organizer/i);
+    await expect(page).toHaveURL(/\/login$/);
+  });
 });
