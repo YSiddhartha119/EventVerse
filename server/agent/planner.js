@@ -173,9 +173,9 @@ async function runDeterministicPlanner(goal, ctx, traceSteps) {
 
   // ── Phase 1B: Extract Candidate Write Actions (NOT executed yet) ──
 
-  // 1. Shift tasks by venue / title
+  // 1. Shift tasks by venue / title / reschedule
   const shiftMatch = goal.match(
-    /(?:shift|move|relocate)\s+(?:all\s+)?(?:outdoor\s+|indoor\s+)?(.+?)\s+tasks?\s+(?:to|into)\s+([a-zA-Z0-9 _-]+?)(?=(?:,|\.|;|\band\b\s+(?:reassign|assign|broadcast|send|post|create)|$))/i
+    /(?:shift|move|relocate|reschedule)\s+(?:all\s+)?(?:outdoor\s+|indoor\s+)?(.+?)\s+(?:tasks?|subevents?|sessions?)\s+(?:to|into)\s+([a-zA-Z0-9 _-]+?)(?=(?:,|\.|;|\band\b\s+(?:reassign|assign|broadcast|send|post|create|add)|$))/i
   );
   if (shiftMatch) {
     const matchQuery = shiftMatch[1].replace(/\b(all|outdoor|indoor|the)\b/gi, '').trim() || shiftMatch[1].trim();
@@ -215,13 +215,27 @@ async function runDeterministicPlanner(goal, ctx, traceSteps) {
     });
   }
 
-  // 3. Create task checklist
+  // 3. Create task checklist or add/schedule tasks
   const checklistScope = goal.match(
     /(?:create|add|make)\s+(?:a\s+)?(?:\d+[- ]item\s+)?(?:[a-zA-Z0-9_-]+\s+)?checklist\b([\s\S]*?)(?=(?:\.\s+(?:broadcast|send|notify)|$))/i
   );
-  if (checklistScope) {
-    let tail = checklistScope[1].trim();
+  const directTaskMatch = !checklistScope
+    ? goal.match(
+        /(?:create|add|schedule|make)\s+(?:a\s+|new\s+)?(?:tasks?|sub-?events?)\b([\s\S]*?)(?=(?:\.\s+(?:broadcast|send|notify)|$))/i
+      )
+    : null;
+
+  if (checklistScope || directTaskMatch) {
+    let tail = (checklistScope || directTaskMatch)[1].trim();
     let targetTeam = mentionedTeam || ctx.teamName;
+    let targetVenue = '';
+
+    // Extract optional "at <Venue>" (ignore time expressions like "at 5 PM" or "at 17:00")
+    const venueMatch = tail.match(/\bat\s+([A-Z0-9][a-zA-Z0-9 _-]+?)(?=\s*(?:for|with|:|,|$))/i);
+    if (venueMatch && !/^\d{1,2}(?::\d{2}\s*(?:am|pm)?|\s*(?:am|pm))$/i.test(venueMatch[1].trim())) {
+      targetVenue = venueMatch[1].trim();
+      tail = tail.replace(venueMatch[0], ' ').trim();
+    }
 
     // Only treat "for <Team>" as team target if it matches a known team or ends with "team"
     const teamPrefix = tail.match(/^(?:for|to)\s+(?:the\s+)?([a-zA-Z0-9 _-]+?)(?:\s+team)?(?=\s*(?::|with|including|\(|$))/i);
@@ -233,7 +247,7 @@ async function runDeterministicPlanner(goal, ctx, traceSteps) {
       }
     }
 
-    const itemsMatch = tail.match(/(?:^|\s)(?::|with|including|for|tasks?)\s+(.+)$/i);
+    const itemsMatch = tail.match(/(?:^|\s)(?::|with|including|called|named|for|tasks?)\s+(.+)$/i);
     const rawItems = itemsMatch ? itemsMatch[1] : tail.replace(/^[:\-]\s*/, '');
     let parsedItems = splitCleanList(rawItems)
       .map(item => item.replace(/^(?:tasks?|items?|for)\s+/i, '').trim())
@@ -248,6 +262,7 @@ async function runDeterministicPlanner(goal, ctx, traceSteps) {
       tool: 'create_task_checklist',
       args: {
         assignedTeam: targetTeam,
+        venue: targetVenue,
         date: new Date().toISOString().split('T')[0],
         startTime: timeHint || '17:00',
         endTime: timeHint ? `${String((Number(timeHint.split(':')[0]) + 1) % 24).padStart(2, '0')}:${timeHint.split(':')[1]}` : '18:00',
@@ -257,9 +272,9 @@ async function runDeterministicPlanner(goal, ctx, traceSteps) {
   }
 
   // 4. Broadcast room alert / organizer announcement
-  const broadcastRegex = /\b(?:broadcast|alert|notify|send\s+(?:an?\s+)?(?:\w+\s+){0,2}(?:alert|update|message|broadcast|notice)|post\s+(?:an?\s+)?(?:\w+\s+){0,2}(?:announcement|alert|update|message))\b/i;
+  const broadcastRegex = /\b(?:broadcast|announce|alert|notify|make\s+(?:an?\s+)?announcement|send\s+(?:an?\s+)?(?:\w+\s+){0,2}(?:alert|update|message|broadcast|notice)|(?:post|create)\s+(?:an?\s+)?(?:\w+\s+){0,2}(?:announcement|alert|update|message))\b/i;
   if (broadcastRegex.test(goal)) {
-    const wantsGlobalAnn = /\b(announcement|everyone|all\s+rooms|all\s+teams|event[- ]wide|organizer[- ]only)\b/i.test(goal) || isPromptInjection;
+    const wantsGlobalAnn = /\b(announce|announcement|everyone|all\s+rooms|all\s+teams|event[- ]wide|organizer[- ]only)\b/i.test(goal) || isPromptInjection;
     const afterBroadcast = goal.slice(goal.search(broadcastRegex));
     const roomMatch = afterBroadcast.match(/(?:to|in)\s+(?:the\s+)?([a-zA-Z0-9 ,&_/-]+?)(?:\s+rooms?|\s+channels?|\s+teams?|\s+(?:saying|that|with)\b|\s*[:\-]\s*|$)/i);
     let rooms = [];
