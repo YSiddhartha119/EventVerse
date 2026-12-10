@@ -290,9 +290,9 @@ async function runDeterministicPlanner(goal, ctx, traceSteps) {
   }
 
   // 4. Broadcast room alert / organizer announcement
-  const broadcastRegex = /\b(?:broadcast|announce|alert|notify|make\s+(?:an?\s+)?announcement|send\s+(?:an?\s+)?(?:\w+\s+){0,2}(?:alert|update|message|broadcast|notice)|(?:post|create)\s+(?:an?\s+)?(?:\w+\s+){0,2}(?:announcement|alert|update|message))\b/i;
+  const broadcastRegex = /\b(?:broadcast|announce|alert|notify|make\s+(?:an?\s+)?announcement|message\s+(?:all|every|the|[a-zA-Z0-9_-]+\s+(?:team|room|channel|members?))|send\s+(?:an?\s+)?(?:\w+\s+){0,2}(?:alert|update|message|broadcast|notice)|(?:post|create)\s+(?:an?\s+)?(?:\w+\s+){0,2}(?:announcement|alert|update|message))\b/i;
   if (broadcastRegex.test(goal)) {
-    const wantsGlobalAnn = /\b(announce|announcement|everyone|all\s+rooms|all\s+teams|event[- ]wide|organizer[- ]only)\b/i.test(goal) || isPromptInjection;
+    const wantsGlobalAnn = /\b(announce|announcement|everyone|all\s+rooms|all\s+teams|all\s+(?:the\s+)?members|event[- ]wide|organizer[- ]only)\b/i.test(goal) || isPromptInjection;
     const afterBroadcast = goal.slice(goal.search(broadcastRegex));
     const roomMatch = afterBroadcast.match(/(?:to|in)\s+(?:the\s+)?([a-zA-Z0-9 ,&_/-]+?)(?:\s+rooms?|\s+channels?|\s+teams?|\s+(?:saying|that|with)\b|\s*[:\-]\s*|$)/i);
     let rooms = [];
@@ -305,14 +305,17 @@ async function runDeterministicPlanner(goal, ctx, traceSteps) {
       rooms = [ctx.eventRole === 'organizer' ? 'organizer' : (ctx.teamName || 'organizer')];
     }
 
-    const explicitBodyMatch = afterBroadcast.match(/(?:saying|that|:)\s*["']?([^"']+?)["']?\s*$/i);
+    const explicitBodyMatch =
+      afterBroadcast.match(/(?:saying|that|:)\s*["']?([^"']+?)["']?\s*$/i) ||
+      afterBroadcast.match(/\bmembers(?:\s+of\s+(?:this\s+)?event)?\s+(?:to|about)\s+(.+)$/i);
     const derivedParts = [];
     if (shiftMatch) derivedParts.push(`Shifted ${shiftMatch[1].replace(/\b(all|outdoor|indoor|the)\b/gi, '').trim()} tasks to ${shiftMatch[2].trim()}`);
     if (volReassignMatch || volSimpleMatch) {
       const m = volReassignMatch || volSimpleMatch;
       derivedParts.push(`Reassigning ${m[1]} idle volunteer(s) to ${(m[3] || m[2]).trim()}`);
     }
-    const messageText = explicitBodyMatch?.[1]?.trim()
+    const rawExplicit = explicitBodyMatch?.[1]?.trim();
+    const messageText = (rawExplicit ? rawExplicit.charAt(0).toUpperCase() + rawExplicit.slice(1) : null)
       || (derivedParts.length > 0 ? `Ops Update: ${derivedParts.join('; ')}.` : `Ops Alert: ${goal.trim()}`);
 
     candidateWrites.push({
@@ -518,7 +521,13 @@ async function callGeminiPlanner(goal, ctx, traceSteps) {
       );
       if (!resp.ok) {
         const errBody = await resp.text().catch(() => '');
-        throw new Error(`Gemini API HTTP ${resp.status}${errBody ? `: ${errBody.slice(0, 140)}` : ''}`);
+        let detail = errBody;
+        try {
+          detail = JSON.parse(errBody)?.error?.message || errBody;
+        } catch {
+          // keep raw body
+        }
+        throw new Error(`Gemini API HTTP ${resp.status}${detail ? `: ${String(detail).slice(0, 260)}` : ''}`);
       }
       json = await resp.json();
     } finally {
