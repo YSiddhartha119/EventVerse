@@ -5,6 +5,7 @@ import StatCard from '../../components/StatCard';
 import SubEventCard from '../../components/SubEventCard';
 import AnnouncementCard from '../../components/AnnouncementCard';
 import Loading from '../../components/Loading';
+import OpsAgentWidget from '../../components/OpsAgentWidget';
 
 const TeamLeadDashboard = ({ event }) => {
   const [data, setData] = useState(null);
@@ -29,12 +30,14 @@ const TeamLeadDashboard = ({ event }) => {
     socket.on('subevent:updated', handleRefresh);
     socket.on('subevent:deleted', handleRefresh);
     socket.on('announcement:new', handleRefresh);
+    socket.on('agent:executed', handleRefresh);
 
     return () => {
       socket.off('subevent:created', handleRefresh);
       socket.off('subevent:updated', handleRefresh);
       socket.off('subevent:deleted', handleRefresh);
       socket.off('announcement:new', handleRefresh);
+      socket.off('agent:executed', handleRefresh);
     };
   }, [event.id]);
 
@@ -55,6 +58,8 @@ const TeamLeadDashboard = ({ event }) => {
       <div className="card" style={{ marginBottom: '2rem', background: 'var(--primary-ultra-light)' }}>
         <h3 style={{ color: 'var(--primary-dark)', margin: 0 }}>Team: {event.teamName}</h3>
       </div>
+
+      <OpsAgentWidget event={event} onPlanExecuted={fetchDashboard} compact />
 
       <div className="stats-grid">
         <StatCard label="My Volunteers" value={data.stats.myTeamVolunteers ?? 0} icon="👥" color="emerald" />

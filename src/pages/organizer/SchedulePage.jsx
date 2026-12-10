@@ -10,7 +10,7 @@ const SchedulePage = ({ event }) => {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({
-    title: '', description: '', date: '', startTime: '', endTime: '', assignedTeam: ''
+    title: '', description: '', venue: '', date: '', startTime: '', endTime: '', assignedTeam: ''
   });
 
   const fetchSchedule = () => {
@@ -43,7 +43,7 @@ const SchedulePage = ({ event }) => {
     await api(path, { method, body: JSON.stringify(formData) });
     setShowForm(false);
     setEditingId(null);
-    setFormData({ title: '', description: '', date: '', startTime: '', endTime: '', assignedTeam: '' });
+    setFormData({ title: '', description: '', venue: '', date: '', startTime: '', endTime: '', assignedTeam: '' });
     fetchSchedule();
   };
 
@@ -104,13 +104,17 @@ const SchedulePage = ({ event }) => {
                 <input type="time" required className="form-control" value={formData.endTime} onChange={e => setFormData({...formData, endTime: e.target.value})} />
               </div>
               <div className="form-group" style={{ flex: 1 }}>
+                <label>Venue (Optional)</label>
+                <input type="text" className="form-control" placeholder="e.g. Stage B" value={formData.venue || ''} onChange={e => setFormData({...formData, venue: e.target.value})} />
+              </div>
+              <div className="form-group" style={{ flex: 1 }}>
                 <label>Assigned Team (Optional)</label>
                 <input type="text" className="form-control" value={formData.assignedTeam || ''} onChange={e => setFormData({...formData, assignedTeam: e.target.value})} />
               </div>
             </div>
             <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
               <button type="submit" className="btn btn-primary">Save Sub-Event</button>
-              <button type="button" className="btn btn-secondary" onClick={() => { setShowForm(false); setEditingId(null); setFormData({ title: '', description: '', date: '', startTime: '', endTime: '', assignedTeam: '' }); }}>Cancel</button>
+              <button type="button" className="btn btn-secondary" onClick={() => { setShowForm(false); setEditingId(null); setFormData({ title: '', description: '', venue: '', date: '', startTime: '', endTime: '', assignedTeam: '' }); }}>Cancel</button>
             </div>
           </form>
         </div>

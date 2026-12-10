@@ -7,12 +7,18 @@ const SubEventCard = ({ subevent, onEdit, onDelete, readOnly }) => {
         <div>
           <h4 className="subevent-title">{subevent.title}</h4>
           <div className="subevent-time">
-            📅 {new Date(subevent.date).toLocaleDateString()} | 🕒 {subevent.startTime} - {subevent.endTime}
+            📅 {subevent.date ? new Date(subevent.date).toLocaleDateString() : 'Date TBA'} | 🕒 {subevent.startTime || 'TBA'} - {subevent.endTime || 'TBA'}
+            {subevent.venue ? ` | 📍 ${subevent.venue}` : ''}
           </div>
         </div>
-        {subevent.assignedTeam && (
-          <span className="badge badge-team_lead">{subevent.assignedTeam}</span>
-        )}
+        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+          {subevent.status && subevent.status !== 'pending' && (
+            <span className="badge badge-organizer">{subevent.status.replace('_', ' ')}</span>
+          )}
+          {subevent.assignedTeam && (
+            <span className="badge badge-team_lead">{subevent.assignedTeam}</span>
+          )}
+        </div>
       </div>
       <p className="subevent-desc">{subevent.description}</p>
       {!readOnly && (onEdit || onDelete) && (

@@ -6,6 +6,7 @@ import StatCard from '../../components/StatCard';
 import SubEventCard from '../../components/SubEventCard';
 import AnnouncementCard from '../../components/AnnouncementCard';
 import Loading from '../../components/Loading';
+import OpsAgentWidget from '../../components/OpsAgentWidget';
 
 const OrganizerDashboard = ({ event }) => {
   const [data, setData] = useState(null);
@@ -31,12 +32,14 @@ const OrganizerDashboard = ({ event }) => {
     socket.on('subevent:updated', handleRefresh);
     socket.on('subevent:deleted', handleRefresh);
     socket.on('announcement:new', handleRefresh);
+    socket.on('agent:executed', handleRefresh);
 
     return () => {
       socket.off('subevent:created', handleRefresh);
       socket.off('subevent:updated', handleRefresh);
       socket.off('subevent:deleted', handleRefresh);
       socket.off('announcement:new', handleRefresh);
+      socket.off('agent:executed', handleRefresh);
     };
   }, [event.id]);
 
@@ -53,6 +56,8 @@ const OrganizerDashboard = ({ event }) => {
           <p>📍 {event.venue || 'No venue'} • 📅 {event.startDate ? new Date(event.startDate).toLocaleDateString() : 'Dates TBA'}</p>
         </div>
       </div>
+
+      <OpsAgentWidget event={event} onPlanExecuted={fetchDashboard} compact />
 
       <div className="stats-grid">
         <StatCard label="Total Members" value={data.stats.totalMembers} icon="👥" color="indigo" />

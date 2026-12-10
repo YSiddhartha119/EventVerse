@@ -1136,3 +1136,200 @@ input, textarea, select {
   }
 }
 
+/* ── Ops Agent UI ──────────────────────────────────────────────── */
+.ops-agent-card {
+  background: var(--surface);
+  border: 1px solid rgba(91, 91, 214, 0.25);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: 1.5rem;
+  margin-bottom: 1.75rem;
+}
+
+.ops-agent-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.ops-agent-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.ops-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 99px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.ops-pill-pending { background: rgba(245, 166, 35, 0.14); color: #b45309; }
+.ops-pill-executed { background: rgba(18, 161, 80, 0.14); color: var(--success); }
+.ops-pill-blocked { background: rgba(229, 83, 83, 0.14); color: var(--accent); }
+.ops-pill-read { background: var(--primary-ultra-light); color: var(--primary-dark); }
+.ops-pill-muted { background: var(--surface-2); color: var(--text-secondary); border: 1px solid var(--border); }
+
+.ops-command-form {
+  display: flex;
+  gap: 0.75rem;
+  align-items: stretch;
+  flex-wrap: wrap;
+}
+
+.ops-command-input {
+  flex: 1;
+  min-width: 240px;
+}
+
+.ops-presets {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+}
+
+.ops-preset-btn {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 99px;
+  transition: all 0.15s;
+}
+
+.ops-preset-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-ultra-light);
+}
+
+.ops-plan-card {
+  margin-top: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 1.25rem;
+}
+
+.ops-plan-actions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.ops-action-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius-sm);
+  padding: 0.9rem 1rem;
+}
+
+.ops-mutation-list {
+  margin: 0.5rem 0 0 1.25rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.ops-alert-box {
+  margin-top: 0.9rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+}
+
+.ops-alert-warning {
+  background: rgba(245, 166, 35, 0.12);
+  border: 1px solid rgba(245, 166, 35, 0.35);
+  color: #92400e;
+}
+
+.ops-alert-danger {
+  background: rgba(229, 83, 83, 0.1);
+  border: 1px solid rgba(229, 83, 83, 0.3);
+  color: #b91c1c;
+}
+
+.ops-alert-success {
+  background: rgba(18, 161, 80, 0.1);
+  border: 1px solid rgba(18, 161, 80, 0.3);
+  color: #166534;
+}
+
+.ops-plan-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.ops-trace-toggle {
+  margin-top: 1rem;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.6rem 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.ops-trace-toggle:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.ops-trace-drawer {
+  margin-top: 0.75rem;
+  background: #131129;
+  color: #e2e4f8;
+  border-radius: var(--radius-sm);
+  padding: 1rem;
+  font-size: 0.82rem;
+}
+
+.ops-trace-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  color: #b7b9e0;
+}
+
+.ops-trace-step {
+  padding: 0.65rem 0.75rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  margin-bottom: 0.5rem;
+}
+
+.ops-trace-step pre {
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  color: #a5b4fc;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+

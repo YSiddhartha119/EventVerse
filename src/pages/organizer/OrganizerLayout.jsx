@@ -11,6 +11,7 @@ import SchedulePage from './SchedulePage';
 import AnnouncementsPage from './AnnouncementsPage';
 import MessagesPage from './MessagesPage';
 import EventSettingsPage from './EventSettingsPage';
+import OpsAgentPage from '../shared/OpsAgentPage';
 
 // Simple SVG Icons
 const LayoutDashboard = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="9"></rect><rect x="14" y="3" width="7" height="5"></rect><rect x="14" y="12" width="7" height="9"></rect><rect x="3" y="16" width="7" height="5"></rect></svg>;
@@ -19,6 +20,7 @@ const Users = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const Bell = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>;
 const MessageSquare = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>;
 const Settings = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>;
+const OpsBolt = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>;
 
 const OrganizerLayout = ({ event, setEvent }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -32,6 +34,7 @@ const OrganizerLayout = ({ event, setEvent }) => {
 
   const links = [
     { label: 'Dashboard', path: `${basePath}/dashboard`, Icon: LayoutDashboard },
+    { label: 'Ops Agent', path: `${basePath}/ops-agent`, Icon: OpsBolt },
     { label: 'Schedule', path: `${basePath}/schedule`, Icon: CalendarDays },
     { label: 'Teams', path: `${basePath}/teams`, Icon: Users },
     { label: 'Announcements', path: `${basePath}/announcements`, Icon: Bell },
@@ -59,6 +62,7 @@ const OrganizerLayout = ({ event, setEvent }) => {
         <div className="main-content">
           <Routes>
             <Route path="dashboard" element={<OrganizerDashboard event={event} />} />
+            <Route path="ops-agent" element={<OpsAgentPage event={event} />} />
             <Route path="teams" element={<TeamsPage event={event} />} />
             <Route path="schedule" element={<SchedulePage event={event} />} />
             <Route path="announcements" element={<AnnouncementsPage event={event} />} />

@@ -12,6 +12,13 @@ import multer from 'multer';
 import NodeCache from 'node-cache';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getPublicToolRegistry } from './tools/eventTools.js';
+import {
+  createAgentPlan,
+  approveAgentPlan,
+  rejectAgentPlan,
+  listAgentTraces,
+} from './agent/orchestrator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,22 +89,26 @@ const Event = mongoose.model('Event', new mongoose.Schema({
   endDate:     { type: String, default: '' },
   ownerId:     { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'User' },
   members: [{
-    userId:   { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-    name:     String,
-    email:    String,
-    role:     { type: String, enum: MEMBER_ROLES },
-    teamName: { type: String, default: '' },
+    userId:             { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    name:               String,
+    email:              String,
+    role:               { type: String, enum: MEMBER_ROLES },
+    teamName:           { type: String, default: '' },
+    availabilityStatus: { type: String, enum: ['available', 'busy', 'on_break', 'assigned'], default: 'available' },
   }],
 }, { timestamps: true }));
 
 const SubEvent = mongoose.model('SubEvent', new mongoose.Schema({
-  eventId:      { type: mongoose.Schema.Types.ObjectId, required: true, index: true, ref: 'Event' },
-  title:        { type: String, required: true, trim: true },
-  description:  { type: String, default: '' },
-  date:         { type: String, default: '' },
-  startTime:    { type: String, default: '' },
-  endTime:      { type: String, default: '' },
-  assignedTeam: { type: String, default: '' },
+  eventId:            { type: mongoose.Schema.Types.ObjectId, required: true, index: true, ref: 'Event' },
+  title:              { type: String, required: true, trim: true },
+  description:        { type: String, default: '' },
+  venue:              { type: String, default: '' },
+  date:               { type: String, default: '' },
+  startTime:          { type: String, default: '' },
+  endTime:            { type: String, default: '' },
+  assignedTeam:       { type: String, default: '' },
+  status:             { type: String, enum: ['pending', 'in_progress', 'completed'], default: 'pending' },
+  assignedVolunteers: { type: [String], default: [] },
 }, { timestamps: true }));
 
 const Message = mongoose.model('Message', new mongoose.Schema({
@@ -115,6 +126,32 @@ const Announcement = mongoose.model('Announcement', new mongoose.Schema({
   body:       { type: String, default: '' },
   authorId:   { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   authorName: String,
+}, { timestamps: true }));
+
+const AgentActionPlan = mongoose.model('AgentActionPlan', new mongoose.Schema({
+  eventId:          { type: mongoose.Schema.Types.ObjectId, required: true, index: true, ref: 'Event' },
+  userId:           { type: mongoose.Schema.Types.ObjectId, required: true, index: true, ref: 'User' },
+  userName:         String,
+  userRole:         String,
+  userTeamName:     { type: String, default: '' },
+  goal:             { type: String, required: true },
+  status:           {
+    type: String,
+    enum: ['pending_approval', 'executing', 'executed', 'rejected', 'blocked', 'expired', 'read_only'],
+    required: true,
+  },
+  summary:          { type: String, default: '' },
+  proposedActions:  { type: [mongoose.Schema.Types.Mixed], default: [] },
+  blockedActions:   { type: [mongoose.Schema.Types.Mixed], default: [] },
+  conflicts:        { type: [String], default: [] },
+  readSnapshots:    { type: mongoose.Schema.Types.Mixed, default: {} },
+  executionResults: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  trace:            { type: mongoose.Schema.Types.Mixed, default: {} },
+  idempotencyKey:   { type: String, required: true, index: true },
+  expiresAt:        { type: Date, required: true },
+  approvedBy:       String,
+  approvedAt:       Date,
+  rejectedAt:       Date,
 }, { timestamps: true }));
 
 // ── Output serializers ─────────────────────────────────────────────────────────
@@ -148,10 +185,13 @@ const subEventOut = s => ({
   id: sid(s),
   title: s.title,
   description: s.description,
+  venue: s.venue || '',
   date: s.date,
   startTime: s.startTime,
   endTime: s.endTime,
   assignedTeam: s.assignedTeam,
+  status: s.status || 'pending',
+  assignedVolunteers: s.assignedVolunteers || [],
   createdAt: s.createdAt,
   updatedAt: s.updatedAt,
 });
@@ -483,17 +523,20 @@ app.get('/api/events/:eventId/subevents', auth, eventAccess, async (req, res) =>
 
 app.post('/api/events/:eventId/subevents', auth, eventAccess, requireOrganizer, async (req, res) => {
   try {
-    const { title, description, date, startTime, endTime, assignedTeam } = req.body;
+    const { title, description, venue, date, startTime, endTime, assignedTeam, status } = req.body;
     if (!title?.trim()) return res.status(400).json({ error: 'Title is required.' });
     const se = await SubEvent.create({
       eventId: req.event._id,
       title: title.trim(),
       description: description ?? '',
+      venue: venue ?? '',
       date: date ?? '',
       startTime: startTime ?? '',
       endTime: endTime ?? '',
       assignedTeam: assignedTeam ?? '',
+      status: status || 'pending',
     });
+    myCache.del(`dashboard_data_${req.event._id}`);
     const out = subEventOut(se);
     io.to(sid(req.event)).emit('subevent:created', out);
     res.status(201).json(out);
@@ -506,9 +549,10 @@ app.patch('/api/events/:eventId/subevents/:subId', auth, eventAccess, requireOrg
   try {
     const se = await SubEvent.findOne({ _id: req.params.subId, eventId: req.event._id });
     if (!se) return res.status(404).json({ error: 'Sub-event not found.' });
-    const fields = ['title', 'description', 'date', 'startTime', 'endTime', 'assignedTeam'];
+    const fields = ['title', 'description', 'venue', 'date', 'startTime', 'endTime', 'assignedTeam', 'status'];
     fields.forEach(f => { if (req.body[f] !== undefined) se[f] = req.body[f]; });
     await se.save();
+    myCache.del(`dashboard_data_${req.event._id}`);
     const out = subEventOut(se);
     io.to(sid(req.event)).emit('subevent:updated', out);
     res.json(out);
@@ -521,6 +565,7 @@ app.delete('/api/events/:eventId/subevents/:subId', auth, eventAccess, requireOr
   try {
     const se = await SubEvent.findOneAndDelete({ _id: req.params.subId, eventId: req.event._id });
     if (!se) return res.status(404).json({ error: 'Sub-event not found.' });
+    myCache.del(`dashboard_data_${req.event._id}`);
     io.to(sid(req.event)).emit('subevent:deleted', { id: req.params.subId });
     res.status(204).end();
   } catch (err) {
@@ -603,6 +648,7 @@ app.post('/api/events/:eventId/announcements', auth, eventAccess, requireOrganiz
       authorName: req.user.name,
     });
     const out = announcementOut(ann);
+    myCache.del(`dashboard_data_${req.event._id}`);
     io.to(sid(req.event)).emit('announcement:new', out);
     res.status(201).json(out);
   } catch (err) {
@@ -613,7 +659,78 @@ app.post('/api/events/:eventId/announcements', auth, eventAccess, requireOrganiz
 app.delete('/api/events/:eventId/announcements/:annId', auth, eventAccess, requireOrganizer, async (req, res) => {
   try {
     await Announcement.findOneAndDelete({ _id: req.params.annId, eventId: req.event._id });
+    myCache.del(`dashboard_data_${req.event._id}`);
     res.status(204).end();
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Ops Agent (NL-to-Workflow with RBAC + Human-in-the-Loop Approval) ───────────
+const buildAgentContext = (req) => ({
+  user: req.user,
+  event: req.event,
+  eventRole: req.eventRole,
+  teamName: req.teamName,
+  models: { Event, SubEvent, Message, Announcement, AgentActionPlan },
+  myCache,
+  io,
+  sid,
+  subEventOut,
+  messageOut,
+  announcementOut,
+});
+
+app.get('/api/events/:eventId/agent/tools', auth, eventAccess, (req, res) => {
+  const registry = getPublicToolRegistry();
+  res.json({
+    role: req.eventRole,
+    teamName: req.teamName,
+    ...registry,
+  });
+});
+
+app.post('/api/events/:eventId/agent/plan', auth, eventAccess, async (req, res) => {
+  try {
+    const { goal, mode } = req.body;
+    const plan = await createAgentPlan({ goal, mode, ctx: buildAgentContext(req) });
+    res.status(201).json(plan);
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.post('/api/events/:eventId/agent/plans/:planId/approve', auth, eventAccess, async (req, res) => {
+  try {
+    const idempotencyKey = req.body?.idempotencyKey || req.headers['x-idempotency-key'];
+    const result = await approveAgentPlan({
+      planId: req.params.planId,
+      idempotencyKey,
+      ctx: buildAgentContext(req),
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.post('/api/events/:eventId/agent/plans/:planId/reject', auth, eventAccess, async (req, res) => {
+  try {
+    const plan = await rejectAgentPlan({
+      planId: req.params.planId,
+      reason: req.body?.reason,
+      ctx: buildAgentContext(req),
+    });
+    res.json(plan);
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.get('/api/events/:eventId/agent/traces', auth, eventAccess, async (req, res) => {
+  try {
+    const traces = await listAgentTraces({ ctx: buildAgentContext(req), limit: req.query.limit });
+    res.json(traces);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -719,4 +836,4 @@ if (isMain) {
   boot().catch(err => { console.error('Boot error:', err.message); process.exit(1); });
 }
 
-export { app, server, io, boot, User, Event, SubEvent, Message, Announcement, myCache };
+export { app, server, io, boot, User, Event, SubEvent, Message, Announcement, AgentActionPlan, myCache };

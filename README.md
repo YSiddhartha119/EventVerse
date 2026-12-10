@@ -11,6 +11,7 @@ The application is intentionally minimal and focuses only on the essential workf
 ## 🚀 Features
 
 - **Role-Based Access Control:** Three distinct roles — Organizer, Team Lead, and Volunteer.
+- **Natural-Language Ops Agent:** Controlled Read → Validate → Approve → Execute workflow agent with 7 scoped tools, deterministic JWT RBAC guardrails, conflict detection, idempotent approval state machine, and collapsible execution traces.
 - **Real-Time Communication:** Live team channels and organizer broadcasting powered by Socket.IO.
 - **Dynamic Scheduling:** Create, update, and manage event schedules in real-time.
 - **Centralized Dashboard:** Real-time statistics, upcoming schedules, and latest announcements.
@@ -40,6 +41,10 @@ NODE_ENV=development
 MONGO_URI=<your_mongodb_atlas_connection_string>
 JWT_SECRET=<your_secure_jwt_secret>
 CLIENT_URL=http://localhost:5173
+
+# Optional Ops Agent Live LLM Function Calling (falls back cleanly to deterministic NL planner if unset)
+GEMINI_API_KEY=<optional_gemini_api_key>
+# or OPENAI_API_KEY=<optional_openai_api_key>
 
 # Cloudinary (Get these from your Cloudinary console)
 CLOUDINARY_CLOUD_NAME=<your_cloud_name>
@@ -83,21 +88,48 @@ Visit `http://localhost:5173` in your browser.
 
 ---
 
+## 🤖 Natural-Language Ops Agent Architecture
+
+EventVerse includes a controlled **Ops Agent** (`server/tools/eventTools.js`, `server/agent/planner.js`, `server/agent/orchestrator.js`) rather than an unconstrained chat prompt:
+
+1. **Plan & Read (Autonomous):** Parses operational commands (using Gemini/OpenAI tool calling when configured, or the built-in deterministic NL planner) and calls read-only tools (`list_room_tasks`, `find_idle_volunteers`, `summarize_room_activity`) against live MongoDB state.
+2. **Validate & Guardrail (Deterministic):** Verifies caller identity/role strictly from the verified JWT (never trusting prompt claims), checks JSON schemas, detects double-booked volunteers / venue overlaps / volunteer shortfalls, and blocks unauthorized calls with `PERMISSION_DENIED`.
+3. **Human-in-the-Loop Approval:** Saves `AgentActionPlan` documents (`pending_approval`, 5-minute TTL, unique `idempotencyKey`). **Zero database mutations occur** until the user clicks **Approve & Execute** (atomic lock prevents double-execution on duplicate clicks).
+4. **Execute & Trace:** Runs approved tools, invalidates `NodeCache` dashboard keys, emits live Socket.IO updates, and stores an auditable **Execution Trace** inspectable via the collapsible **Agent Trace** drawer.
+
+### Scoped Tool Registry (`server/tools/eventTools.js`)
+
+| Tool | Type | Permitted Roles | Scope & Guardrails |
+| :--- | :--- | :--- | :--- |
+| `list_room_tasks` | Read | Organizer, Team Lead, Volunteer | Non-organizers restricted to own team |
+| `find_idle_volunteers` | Read | Organizer, Team Lead, Volunteer | Checks availability + schedule overlap |
+| `summarize_room_activity` | Read | Organizer, Team Lead, Volunteer | Volunteers blocked from organizer & foreign rooms |
+| `bulk_reassign_tasks` | Write (Approval) | Organizer, Team Lead | Team Leads scoped strictly to own team |
+| `create_task_checklist` | Write (Approval) | Organizer, Team Lead | Team Leads scoped strictly to own team |
+| `broadcast_room_alert` | Write (Approval) | Organizer, Team Lead | Global announcements restricted to Organizer |
+| `update_volunteer_status` | Write (Approval) | Organizer, Team Lead, Volunteer | Self availability & optional team check-in |
+
+---
+
 ## 🧪 Automated Testing & Quality Assurance
 
-EventVerse includes a multi-layer automated test suite covering API/RBAC contracts, end-to-end browser flows, load testing, and CI execution.
+EventVerse includes a multi-layer automated test suite covering API/RBAC contracts, Ops Agent safety evals, end-to-end browser flows, load testing, and CI execution.
 
-### Test Suite Structure
+### Test & Eval Suite Structure
 
 ```text
+evals/
+└── agent_eval.js                  # 14-case Ops Agent eval (prompt injection, zero-idle edge cases, TTL, idempotency)
 tests/
 ├── api/
-│   ├── helpers/testEnv.js         # Isolated MongoDB (URI or MongoMemoryServer) + cache reset
+│   ├── helpers/testEnv.js         # Isolated MongoDB (TEST_MONGO_URI or MongoMemoryServer) + cache reset
 │   ├── auth.test.js               # @iiita.ac.in domain gate, schema, JWT tampering & 401/403/409 checks
-│   └── rbac-and-events.test.js    # Organizer/Team Lead/Volunteer RBAC boundaries & channel isolation
+│   ├── rbac-and-events.test.js    # Organizer/Team Lead/Volunteer RBAC boundaries & channel isolation
+│   └── ops-agent.test.js          # Ops Agent plan/approve/reject API, concurrency idempotency & RBAC
 ├── e2e/
 │   ├── auth-and-onboarding.spec.js # UI auth validation & organizer event creation flow
-│   └── rbac-and-realtime.spec.js   # Multi-context RBAC checks & live Socket.IO chat delivery
+│   ├── rbac-and-realtime.spec.js   # Multi-context RBAC checks & live Socket.IO chat delivery
+│   └── ops-agent.spec.js           # Command bar -> Action Plan Card -> Approve -> Trace Drawer & Volunteer block
 └── load/
     └── dashboard-load.js          # k6 load benchmark (NodeCache-backed dashboard vs uncached queries)
 ```
@@ -106,6 +138,12 @@ tests/
 
 ```bash
 npm run test:api
+```
+
+### Run Ops Agent Guardrail & Workflow Evals (14 Cases)
+
+```bash
+npm run eval:agent
 ```
 
 ### Run End-to-End Tests (Playwright)

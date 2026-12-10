@@ -40,6 +40,13 @@ jobs:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/eventverse_test
           JWT_SECRET: ci-test-jwt-secret
 
+      - name: Run Ops Agent RBAC & Guardrail Evals
+        run: npm run eval:agent
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/eventverse_eval
+          OPS_AGENT_MODE: deterministic
+          JWT_SECRET: ci-eval-jwt-secret
+
   e2e-tests:
     name: End-to-End Tests (Playwright)
     needs: api-tests
