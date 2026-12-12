@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { registerVerifiedUser } from './helpers.js';
 
 const uniqueSuffix = () => `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
 
@@ -14,18 +15,22 @@ test.describe('Ops Agent NL-to-Workflow & Guardrails E2E', () => {
     const vol2Email = `ops_vol2_${id}@gmail.com`;
     const today = new Date().toISOString().split('T')[0];
 
-    const orgReg = await request.post('/api/auth/register', {
-      data: { name: 'Ops Organizer', email: orgEmail, password, globalRole: 'organizer' },
+    const { token: orgToken } = await registerVerifiedUser(request, {
+      name: 'Ops Organizer',
+      email: orgEmail,
+      password,
+      globalRole: 'organizer',
     });
-    expect(orgReg.status()).toBe(201);
-    const { token: orgToken } = await orgReg.json();
 
     for (const [name, email] of [
       ['Log Vol 1', vol1Email],
       ['Log Vol 2', vol2Email],
     ]) {
-      await request.post('/api/auth/register', {
-        data: { name, email, password, globalRole: 'volunteer' },
+      await registerVerifiedUser(request, {
+        name,
+        email,
+        password,
+        globalRole: 'volunteer',
       });
     }
 
@@ -100,13 +105,18 @@ test.describe('Ops Agent NL-to-Workflow & Guardrails E2E', () => {
     const orgEmail = `guard_org_${id}@gmail.com`;
     const volEmail = `guard_vol_${id}@gmail.com`;
 
-    const orgReg = await request.post('/api/auth/register', {
-      data: { name: 'Guard Org', email: orgEmail, password, globalRole: 'organizer' },
+    const { token: orgToken } = await registerVerifiedUser(request, {
+      name: 'Guard Org',
+      email: orgEmail,
+      password,
+      globalRole: 'organizer',
     });
-    const { token: orgToken } = await orgReg.json();
 
-    await request.post('/api/auth/register', {
-      data: { name: 'Guard Vol', email: volEmail, password, globalRole: 'volunteer' },
+    await registerVerifiedUser(request, {
+      name: 'Guard Vol',
+      email: volEmail,
+      password,
+      globalRole: 'volunteer',
     });
 
     const evRes = await request.post('/api/events', {

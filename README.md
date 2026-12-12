@@ -17,7 +17,7 @@ The application is intentionally minimal and focuses only on the essential workf
 - **Centralized Dashboard:** Real-time statistics, upcoming schedules, and latest announcements.
 - **Cloudinary Integration:** Seamless upload and storage of event banners directly from the client.
 - **Performance Optimized:** Includes in-memory key-value caching (NodeCache) to prevent database bottlenecks during high traffic.
-- **Email Validation:** Accepts any valid email address while enforcing RFC-style syntax checks and DNS MX domain verification (`VERIFY_EMAIL_MX`).
+- **Hardened Email OTP Verification:** Open registration for any valid email address backed by RFC-style syntax checks, typo/disposable domain blocking, DNS MX (with DoH fallback), and a 2-step **6-digit OTP** challenge stored as a keyed HMAC-SHA256 hash with a 10-minute MongoDB TTL index, timing-safe comparison, 5-attempt lockout, and 60s resend cooldowns.
 
 ---
 
@@ -124,7 +124,7 @@ evals/
 tests/
 ├── api/
 │   ├── helpers/testEnv.js         # Isolated MongoDB (TEST_MONGO_URI or MongoMemoryServer) + cache reset
-│   ├── auth.test.js               # Valid-email syntax/MX checks, role-lock, schema, JWT tampering & 400/401/403/409 checks
+│   ├── auth.test.js               # Hardened 2-step OTP signup, lockout/TTL/cooldown, MX/DoH checks, role-lock & JWT tests
 │   ├── rbac-and-events.test.js    # Organizer/Team Lead/Volunteer RBAC boundaries & channel isolation
 │   └── ops-agent.test.js          # Ops Agent plan/approve/reject API, concurrency idempotency & RBAC
 ├── e2e/

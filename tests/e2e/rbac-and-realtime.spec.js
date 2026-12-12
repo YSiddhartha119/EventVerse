@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { registerVerifiedUser } from './helpers.js';
 
 const uniqueSuffix = () => `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
 
@@ -16,21 +17,31 @@ test.describe('RBAC Boundaries & Real-Time Socket.IO Chat E2E', () => {
     const volEmail = `vol_${id}@gmail.com`;
     const extraVolEmail = `vol2_${id}@gmail.com`;
 
-    // Seed users and event cleanly via API before exercising multi-user browser UI
-    const orgReg = await request.post('/api/auth/register', {
-      data: { name: 'Organizer Seed', email: orgEmail, password, globalRole: 'organizer' },
+    // Seed users and event cleanly via OTP-verified API flow before exercising multi-user browser UI
+    const { token: orgToken } = await registerVerifiedUser(request, {
+      name: 'Organizer Seed',
+      email: orgEmail,
+      password,
+      globalRole: 'organizer',
     });
-    expect(orgReg.status()).toBe(201);
-    const { token: orgToken } = await orgReg.json();
 
-    await request.post('/api/auth/register', {
-      data: { name: 'Stage Lead', email: leadEmail, password, globalRole: 'team_lead' },
+    await registerVerifiedUser(request, {
+      name: 'Stage Lead',
+      email: leadEmail,
+      password,
+      globalRole: 'team_lead',
     });
-    await request.post('/api/auth/register', {
-      data: { name: 'Stage Volunteer', email: volEmail, password, globalRole: 'volunteer' },
+    await registerVerifiedUser(request, {
+      name: 'Stage Volunteer',
+      email: volEmail,
+      password,
+      globalRole: 'volunteer',
     });
-    await request.post('/api/auth/register', {
-      data: { name: 'Extra Volunteer', email: extraVolEmail, password, globalRole: 'volunteer' },
+    await registerVerifiedUser(request, {
+      name: 'Extra Volunteer',
+      email: extraVolEmail,
+      password,
+      globalRole: 'volunteer',
     });
 
     const eventRes = await request.post('/api/events', {

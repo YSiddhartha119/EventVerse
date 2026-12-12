@@ -88,6 +88,8 @@ jobs:
           PORT: 4000
           MONGO_URI: mongodb://127.0.0.1:27017/eventverse_e2e
           JWT_SECRET: ci-e2e-jwt-secret
+          EMAIL_PROVIDER: memory
+          E2E_OTP_INSPECT_KEY: ci-e2e-otp-key
 
       - name: Upload Playwright HTML report & failure artifacts
         uses: actions/upload-artifact@v4

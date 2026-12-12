@@ -1,7 +1,18 @@
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { app, User, Event, SubEvent, Message, Announcement, myCache } from '../../../server/index.js';
+import {
+  app,
+  User,
+  EmailVerification,
+  Event,
+  SubEvent,
+  Message,
+  Announcement,
+  AgentActionPlan,
+  myCache,
+} from '../../../server/index.js';
+import { clearCapturedEmails, getCapturedOtp } from '../../../server/utils/emailService.js';
 
 let mongod = null;
 
@@ -24,16 +35,19 @@ export async function connectTestDb() {
 }
 
 /**
- * Clear all collections and flush NodeCache between test cases.
+ * Clear all collections, email captures, and NodeCache between test cases.
  */
 export async function resetTestDb() {
   myCache.flushAll();
+  clearCapturedEmails();
   await Promise.all([
     User.deleteMany({}),
+    EmailVerification.deleteMany({}),
     Event.deleteMany({}),
     SubEvent.deleteMany({}),
     Message.deleteMany({}),
     Announcement.deleteMany({}),
+    AgentActionPlan.deleteMany({}),
   ]);
 }
 
@@ -42,6 +56,7 @@ export async function resetTestDb() {
  */
 export async function disconnectTestDb() {
   myCache.flushAll();
+  clearCapturedEmails();
   await mongoose.disconnect();
   if (mongod) {
     await mongod.stop();
@@ -50,11 +65,21 @@ export async function disconnectTestDb() {
 }
 
 /**
- * Helper to register a user via the API and return { token, user, res }.
+ * Register and OTP-verify a user via the full 2-step signup endpoints.
  */
 export async function registerUser({ name, email, password = 'Password123!', globalRole }) {
-  const res = await request(app)
-    .post('/api/auth/register')
+  const reqRes = await request(app)
+    .post('/api/auth/signup/request-otp')
     .send({ name, email, password, globalRole });
-  return { res, token: res.body?.token, user: res.body?.user };
+
+  if (reqRes.status !== 202) {
+    return { res: reqRes, token: undefined, user: undefined };
+  }
+
+  const otp = getCapturedOtp(email);
+  const verifyRes = await request(app)
+    .post('/api/auth/signup/verify-otp')
+    .send({ email, otp });
+
+  return { res: verifyRes, token: verifyRes.body?.token, user: verifyRes.body?.user };
 }

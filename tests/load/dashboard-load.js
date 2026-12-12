@@ -24,22 +24,39 @@ export const options = {
 
 export function setup() {
   const unique = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-  const email = `k6_org_${unique}@iiita.ac.in`;
-  const password = 'LoadTestPassword123!';
+  let token = __ENV.AUTH_TOKEN || '';
 
-  const regRes = http.post(
-    `${BASE_URL}/api/auth/register`,
-    JSON.stringify({
-      name: 'k6 Load Organizer',
-      email,
-      password,
-      globalRole: 'organizer',
-    }),
-    { headers: { 'Content-Type': 'application/json' } }
-  );
+  if (!token) {
+    const email = `k6_org_${unique}@gmail.com`;
+    const password = 'LoadTestPassword123!';
 
-  check(regRes, { 'setup register 201': r => r.status === 201 });
-  const token = regRes.json('token');
+    const reqRes = http.post(
+      `${BASE_URL}/api/auth/signup/request-otp`,
+      JSON.stringify({
+        name: 'k6 Load Organizer',
+        email,
+        password,
+        globalRole: 'organizer',
+      }),
+      { headers: { 'Content-Type': 'application/json' } }
+    );
+    check(reqRes, { 'setup request-otp 202': r => r.status === 202 });
+
+    const otpKey = __ENV.E2E_OTP_INSPECT_KEY || 'pw-e2e-otp-key';
+    const otpRes = http.get(`${BASE_URL}/api/auth/_e2e-otp?email=${encodeURIComponent(email)}`, {
+      headers: { 'x-e2e-otp-key': otpKey },
+    });
+    const otp = otpRes.status === 200 ? otpRes.json('otp') : '';
+
+    const verifyRes = http.post(
+      `${BASE_URL}/api/auth/signup/verify-otp`,
+      JSON.stringify({ email, otp }),
+      { headers: { 'Content-Type': 'application/json' } }
+    );
+    check(verifyRes, { 'setup verify-otp 201': r => r.status === 201 });
+    token = verifyRes.json('token');
+  }
+
   const headers = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,

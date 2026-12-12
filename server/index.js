@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
@@ -18,6 +19,19 @@ import {
   normalizeEmail,
   validateEmailForSignup,
 } from './utils/emailValidation.js';
+import {
+  OTP_TTL_MS,
+  OTP_RESEND_COOLDOWN_MS,
+  OTP_MAX_ATTEMPTS,
+  OTP_MAX_RESENDS,
+  generateSixDigitOtp,
+  hashOtp,
+  verifyOtpHash,
+} from './utils/otp.js';
+import {
+  sendVerificationOtpEmail,
+  getCapturedOtp,
+} from './utils/emailService.js';
 import {
   createAgentPlan,
   approveAgentPlan,
@@ -79,11 +93,27 @@ const ROLES = ['organizer', 'team_lead', 'volunteer'];
 const MEMBER_ROLES = ['team_lead', 'volunteer'];
 
 const User = mongoose.model('User', new mongoose.Schema({
-  name:       { type: String, required: true, trim: true },
-  email:      { type: String, required: true, unique: true, lowercase: true, trim: true },
-  password:   { type: String, required: true },
-  globalRole: { type: String, enum: ROLES, required: true },
+  name:          { type: String, required: true, trim: true },
+  email:         { type: String, required: true, unique: true, lowercase: true, trim: true },
+  password:      { type: String, required: true },
+  globalRole:    { type: String, enum: ROLES, required: true },
+  emailVerified: { type: Boolean, default: false },
 }, { timestamps: true }));
+
+const emailVerificationSchema = new mongoose.Schema({
+  email:        { type: String, required: true, unique: true, lowercase: true, trim: true },
+  name:         { type: String, required: true, trim: true },
+  passwordHash: { type: String, required: true },
+  globalRole:   { type: String, enum: ROLES, required: true },
+  otpHash:      { type: String, required: true },
+  attempts:     { type: Number, default: 0 },
+  resendCount:  { type: Number, default: 1 },
+  lastSentAt:   { type: Date, required: true, default: Date.now },
+  expiresAt:    { type: Date, required: true },
+}, { timestamps: true });
+
+emailVerificationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+const EmailVerification = mongoose.model('EmailVerification', emailVerificationSchema);
 
 const Event = mongoose.model('Event', new mongoose.Schema({
   title:       { type: String, required: true, trim: true },
@@ -165,7 +195,7 @@ const sid = v => String(v?._id || v?.id || v);
 const tokenFor = u => jwt.sign({ sub: sid(u) }, jwtSecret, { expiresIn: '7d' });
 
 const userOut = u => ({
-  id: sid(u), name: u.name, email: u.email, globalRole: u.globalRole,
+  id: sid(u), name: u.name, email: u.email, globalRole: u.globalRole, emailVerified: Boolean(u.emailVerified),
 });
 
 const eventOut = (event, userId) => {
@@ -278,13 +308,13 @@ app.get('/api/cloudinary-ping', async (_req, res) => {
 });
 
 // ── Auth ───────────────────────────────────────────────────────────────────────
-app.post('/api/auth/register', async (req, res) => {
+async function initiateOtpSignup(req, res) {
   try {
     const { name, email, password, globalRole } = req.body;
-    if (!name?.trim())                        return res.status(400).json({ error: 'Name is required.' });
-    if (!isValidEmailSyntax(email))           return res.status(400).json({ error: 'Please enter a valid email address.' });
-    if (!password || password.length < 8)    return res.status(400).json({ error: 'Password must be at least 8 characters.' });
-    if (!ROLES.includes(globalRole))          return res.status(400).json({ error: 'Invalid role.' });
+    if (!name?.trim())                     return res.status(400).json({ error: 'Name is required.' });
+    if (!isValidEmailSyntax(email))        return res.status(400).json({ error: 'Please enter a valid email address.' });
+    if (!password || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    if (!ROLES.includes(globalRole))       return res.status(400).json({ error: 'Invalid role.' });
 
     const emailCheck = await validateEmailForSignup(email);
     if (!emailCheck.valid) {
@@ -295,16 +325,210 @@ app.post('/api/auth/register', async (req, res) => {
     const exists = await User.exists({ email: normalizedEmail });
     if (exists) return res.status(409).json({ error: 'Email already registered.' });
 
-    const user = await User.create({
+    const existingChallenge = await EmailVerification.findOne({ email: normalizedEmail });
+    const now = new Date();
+    if (existingChallenge) {
+      const elapsedMs = now.getTime() - new Date(existingChallenge.lastSentAt).getTime();
+      if (elapsedMs < OTP_RESEND_COOLDOWN_MS) {
+        const retryAfter = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000);
+        return res
+          .set('Retry-After', String(retryAfter))
+          .status(429)
+          .json({ error: `Please wait ${retryAfter}s before requesting another verification code.` });
+      }
+      if (existingChallenge.expiresAt > now && existingChallenge.resendCount >= OTP_MAX_RESENDS) {
+        return res.status(429).json({ error: 'Too many verification code requests. Please wait before trying again.' });
+      }
+    }
+
+    const otp = generateSixDigitOtp();
+    const otpHash = hashOtp(normalizedEmail, otp);
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    const delivery = await sendVerificationOtpEmail({
+      to: normalizedEmail,
       name: name.trim(),
-      email: normalizedEmail,
-      password: await bcrypt.hash(password, 12),
-      globalRole,
+      otp,
+      expiresMinutes: OTP_TTL_MS / 60000,
     });
+
+    await EmailVerification.findOneAndUpdate(
+      { email: normalizedEmail },
+      {
+        email: normalizedEmail,
+        name: name.trim(),
+        passwordHash,
+        globalRole,
+        otpHash,
+        attempts: 0,
+        resendCount: existingChallenge && existingChallenge.expiresAt > now ? existingChallenge.resendCount + 1 : 1,
+        lastSentAt: now,
+        expiresAt: new Date(now.getTime() + OTP_TTL_MS),
+      },
+      { upsert: true, new: true }
+    );
+
+    res.status(202).json({
+      pendingVerification: true,
+      email: normalizedEmail,
+      expiresInSeconds: OTP_TTL_MS / 1000,
+      cooldownSeconds: OTP_RESEND_COOLDOWN_MS / 1000,
+      provider: delivery.provider,
+      message: `Verification code sent to ${normalizedEmail}.`,
+    });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+}
+
+app.post('/api/auth/signup/request-otp', initiateOtpSignup);
+// Keep /api/auth/register gated through the same hardened OTP workflow (no unverified bypass)
+app.post('/api/auth/register', initiateOtpSignup);
+
+app.post('/api/auth/signup/verify-otp', async (req, res) => {
+  try {
+    const cleanEmail = normalizeEmail(req.body?.email);
+    const cleanOtp = String(req.body?.otp || '').trim();
+
+    if (!isValidEmailSyntax(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      return res.status(400).json({ error: 'Please enter the 6-digit verification code.' });
+    }
+
+    const challenge = await EmailVerification.findOne({ email: cleanEmail });
+    if (!challenge) {
+      return res.status(400).json({ error: 'No pending verification found. Please request a new code.' });
+    }
+
+    if (new Date() > challenge.expiresAt) {
+      await EmailVerification.deleteOne({ _id: challenge._id });
+      return res.status(410).json({ error: 'Verification code expired. Please request a new code.' });
+    }
+
+    if (challenge.attempts >= OTP_MAX_ATTEMPTS) {
+      await EmailVerification.deleteOne({ _id: challenge._id });
+      return res.status(429).json({ error: 'Too many failed attempts. Please request a new verification code.' });
+    }
+
+    if (!verifyOtpHash(cleanEmail, cleanOtp, challenge.otpHash)) {
+      const updated = await EmailVerification.findByIdAndUpdate(
+        challenge._id,
+        { $inc: { attempts: 1 } },
+        { new: true }
+      );
+      const used = updated?.attempts ?? challenge.attempts + 1;
+      if (used >= OTP_MAX_ATTEMPTS) {
+        await EmailVerification.deleteOne({ _id: challenge._id });
+        return res.status(429).json({ error: 'Too many failed attempts. Please request a new verification code.' });
+      }
+      const remaining = OTP_MAX_ATTEMPTS - used;
+      return res.status(400).json({
+        error: `Invalid verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`,
+      });
+    }
+
+    // Atomically consume challenge to prevent concurrent verification races
+    const claimed = await EmailVerification.findOneAndDelete({ _id: challenge._id });
+    if (!claimed) {
+      return res.status(409).json({ error: 'Verification code was already used.' });
+    }
+
+    const exists = await User.exists({ email: cleanEmail });
+    if (exists) {
+      return res.status(409).json({ error: 'Email already registered.' });
+    }
+
+    const user = await User.create({
+      name: claimed.name,
+      email: cleanEmail,
+      password: claimed.passwordHash,
+      globalRole: claimed.globalRole,
+      emailVerified: true,
+    });
+
     res.status(201).json({ token: tokenFor(user), user: userOut(user) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.statusCode || 500).json({ error: err.message });
   }
+});
+
+app.post('/api/auth/signup/resend-otp', async (req, res) => {
+  try {
+    const cleanEmail = normalizeEmail(req.body?.email);
+    if (!isValidEmailSyntax(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    const challenge = await EmailVerification.findOne({ email: cleanEmail });
+    if (!challenge) {
+      return res.status(404).json({ error: 'No pending verification found. Please submit your signup details again.' });
+    }
+
+    const now = new Date();
+    if (now > challenge.expiresAt) {
+      await EmailVerification.deleteOne({ _id: challenge._id });
+      return res.status(410).json({ error: 'Signup session expired. Please register again.' });
+    }
+
+    const elapsedMs = now.getTime() - new Date(challenge.lastSentAt).getTime();
+    if (elapsedMs < OTP_RESEND_COOLDOWN_MS) {
+      const retryAfter = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000);
+      return res
+        .set('Retry-After', String(retryAfter))
+        .status(429)
+        .json({ error: `Please wait ${retryAfter}s before resending the code.` });
+    }
+
+    if (challenge.resendCount >= OTP_MAX_RESENDS) {
+      return res.status(429).json({ error: 'Maximum resend attempts reached. Please restart signup later.' });
+    }
+
+    const otp = generateSixDigitOtp();
+    const otpHash = hashOtp(cleanEmail, otp);
+    const delivery = await sendVerificationOtpEmail({
+      to: cleanEmail,
+      name: challenge.name,
+      otp,
+      expiresMinutes: OTP_TTL_MS / 60000,
+    });
+
+    challenge.otpHash = otpHash;
+    challenge.attempts = 0;
+    challenge.resendCount += 1;
+    challenge.lastSentAt = now;
+    challenge.expiresAt = new Date(now.getTime() + OTP_TTL_MS);
+    await challenge.save();
+
+    res.status(202).json({
+      pendingVerification: true,
+      email: cleanEmail,
+      expiresInSeconds: OTP_TTL_MS / 1000,
+      cooldownSeconds: OTP_RESEND_COOLDOWN_MS / 1000,
+      provider: delivery.provider,
+      message: `New verification code sent to ${cleanEmail}.`,
+    });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+// E2E-only captured OTP inspection endpoint (disabled unless EMAIL_PROVIDER=memory and E2E_OTP_INSPECT_KEY is set)
+app.get('/api/auth/_e2e-otp', (req, res) => {
+  const inspectKey = process.env.E2E_OTP_INSPECT_KEY;
+  if (process.env.EMAIL_PROVIDER !== 'memory' || !inspectKey) {
+    return res.status(404).end();
+  }
+  const provided = String(req.headers['x-e2e-otp-key'] || '');
+  const a = Buffer.from(provided);
+  const b = Buffer.from(inspectKey);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+  const otp = getCapturedOtp(req.query.email);
+  if (!otp) return res.status(404).json({ error: 'No OTP captured for that email.' });
+  res.json({ otp });
 });
 
 app.post('/api/auth/login', async (req, res) => {
@@ -847,4 +1071,4 @@ if (isMain) {
   boot().catch(err => { console.error('Boot error:', err.message); process.exit(1); });
 }
 
-export { app, server, io, boot, User, Event, SubEvent, Message, Announcement, AgentActionPlan, myCache };
+export { app, server, io, boot, User, EmailVerification, Event, SubEvent, Message, Announcement, AgentActionPlan, myCache };

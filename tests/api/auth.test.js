@@ -1,7 +1,8 @@
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
-import { app } from '../../server/index.js';
+import { app, EmailVerification } from '../../server/index.js';
 import { isValidEmailSyntax, verifyEmailDomain } from '../../server/utils/emailValidation.js';
+import { getCapturedOtp } from '../../server/utils/emailService.js';
 import { connectTestDb, resetTestDb, disconnectTestDb, registerUser } from './helpers/testEnv.js';
 
 beforeAll(async () => {
@@ -23,10 +24,10 @@ describe('Health & Auth API (/api/health, /api/auth/*, /api/me)', () => {
     expect(res.body).toEqual({ ok: true, db: 'connected' });
   });
 
-  describe('POST /api/auth/register — email validation, schema & boundary checks', () => {
-    test('registers valid emails across domains, normalizes whitespace/case, and omits password hash', async () => {
-      const res = await request(app)
-        .post('/api/auth/register')
+  describe('POST /api/auth/signup/* — OTP pipeline, email validation & security checks', () => {
+    test('completes 2-step OTP signup, hashes OTP/password, blocks unverified /register bypass, and verifies user', async () => {
+      const reqRes = await request(app)
+        .post('/api/auth/signup/request-otp')
         .send({
           name: 'Aarav Sharma',
           email: '  Aarav.Sharma@Gmail.com  ',
@@ -34,26 +35,120 @@ describe('Health & Auth API (/api/health, /api/auth/*, /api/me)', () => {
           globalRole: 'organizer',
         });
 
-      expect(res.status).toBe(201);
-      expect(typeof res.body.token).toBe('string');
-      expect(res.body.user).toEqual({
-        id: expect.any(String),
-        name: 'Aarav Sharma',
-        email: 'aarav.sharma@gmail.com',
-        globalRole: 'organizer',
-      });
-      expect(res.body.user.password).toBeUndefined();
+      expect(reqRes.status).toBe(202);
+      expect(reqRes.body.pendingVerification).toBe(true);
+      expect(reqRes.body.email).toBe('aarav.sharma@gmail.com');
+      expect(reqRes.body.otp).toBeUndefined();
 
-      const orgEmailRes = await request(app)
+      const otp = getCapturedOtp('aarav.sharma@gmail.com');
+      expect(otp).toMatch(/^\d{6}$/);
+
+      // Ensure OTP and password are stored hashed, never in plaintext
+      const pendingDoc = await EmailVerification.findOne({ email: 'aarav.sharma@gmail.com' });
+      expect(pendingDoc).toBeTruthy();
+      expect(pendingDoc.otpHash).not.toBe(otp);
+      expect(pendingDoc.passwordHash).not.toBe('Password123!');
+
+      // /api/auth/register must also require OTP verification (no direct token bypass)
+      const directBypass = await request(app)
         .post('/api/auth/register')
         .send({
-          name: 'Meera Nair',
+          name: 'Bypass Attempt',
           email: 'meera@outlook.com',
           password: 'Password123!',
           globalRole: 'team_lead',
         });
-      expect(orgEmailRes.status).toBe(201);
-      expect(orgEmailRes.body.user.email).toBe('meera@outlook.com');
+      expect(directBypass.status).toBe(202);
+      expect(directBypass.body.token).toBeUndefined();
+
+      const verifyRes = await request(app)
+        .post('/api/auth/signup/verify-otp')
+        .send({ email: 'aarav.sharma@gmail.com', otp });
+
+      expect(verifyRes.status).toBe(201);
+      expect(typeof verifyRes.body.token).toBe('string');
+      expect(verifyRes.body.user).toEqual({
+        id: expect.any(String),
+        name: 'Aarav Sharma',
+        email: 'aarav.sharma@gmail.com',
+        globalRole: 'organizer',
+        emailVerified: true,
+      });
+      expect(verifyRes.body.user.password).toBeUndefined();
+
+      // Reusing consumed OTP must fail cleanly
+      const replayRes = await request(app)
+        .post('/api/auth/signup/verify-otp')
+        .send({ email: 'aarav.sharma@gmail.com', otp });
+      expect(replayRes.status).toBe(400);
+    });
+
+    test('enforces brute-force lockout (5 wrong attempts), 10m TTL expiry (410), and 60s resend cooldown (429)', async () => {
+      await request(app).post('/api/auth/signup/request-otp').send({
+        name: 'Locked OTP User',
+        email: 'locktest@gmail.com',
+        password: 'Password123!',
+        globalRole: 'volunteer',
+      });
+      const realOtp = getCapturedOtp('locktest@gmail.com');
+      const wrongOtp = realOtp === '000000' ? '999999' : '000000';
+
+      // Immediate resend hits 60s cooldown
+      const cooldownRes = await request(app)
+        .post('/api/auth/signup/resend-otp')
+        .send({ email: 'locktest@gmail.com' });
+      expect(cooldownRes.status).toBe(429);
+      expect(cooldownRes.headers['retry-after']).toBeTruthy();
+
+      // 4 bad attempts decrement remaining count; 5th deletes challenge with 429
+      for (let i = 1; i <= 4; i += 1) {
+        const res = await request(app)
+          .post('/api/auth/signup/verify-otp')
+          .send({ email: 'locktest@gmail.com', otp: wrongOtp });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/remaining/i);
+      }
+      const fifthFail = await request(app)
+        .post('/api/auth/signup/verify-otp')
+        .send({ email: 'locktest@gmail.com', otp: wrongOtp });
+      expect(fifthFail.status).toBe(429);
+
+      // Real OTP is invalidated after lockout
+      const afterLockout = await request(app)
+        .post('/api/auth/signup/verify-otp')
+        .send({ email: 'locktest@gmail.com', otp: realOtp });
+      expect(afterLockout.status).toBe(400);
+
+      // Test resend & expiry lifecycle
+      await request(app).post('/api/auth/signup/request-otp').send({
+        name: 'Resend User',
+        email: 'resend@gmail.com',
+        password: 'Password123!',
+        globalRole: 'team_lead',
+      });
+      const firstCode = getCapturedOtp('resend@gmail.com');
+
+      await EmailVerification.updateOne(
+        { email: 'resend@gmail.com' },
+        { $set: { lastSentAt: new Date(Date.now() - 65000) } }
+      );
+      const resendOk = await request(app)
+        .post('/api/auth/signup/resend-otp')
+        .send({ email: 'resend@gmail.com' });
+      expect(resendOk.status).toBe(202);
+      const secondCode = getCapturedOtp('resend@gmail.com');
+      expect(secondCode).toMatch(/^\d{6}$/);
+
+      // Expire challenge
+      await EmailVerification.updateOne(
+        { email: 'resend@gmail.com' },
+        { $set: { expiresAt: new Date(Date.now() - 5000) } }
+      );
+      const expiredRes = await request(app)
+        .post('/api/auth/signup/verify-otp')
+        .send({ email: 'resend@gmail.com', otp: secondCode });
+      expect(expiredRes.status).toBe(410);
+      expect(firstCode).toMatch(/^\d{6}$/);
     });
 
     test.each([
@@ -233,6 +328,7 @@ describe('Health & Auth API (/api/health, /api/auth/*, /api/me)', () => {
         name: 'Priya Verma',
         email: 'priya@iiita.ac.in',
         globalRole: 'team_lead',
+        emailVerified: true,
       });
     });
 
