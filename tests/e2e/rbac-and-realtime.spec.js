@@ -11,10 +11,10 @@ test.describe('RBAC Boundaries & Real-Time Socket.IO Chat E2E', () => {
     const password = 'Password123!';
     const teamName = 'Stage Crew';
 
-    const orgEmail = `org_${id}@iiita.ac.in`;
-    const leadEmail = `lead_${id}@iiita.ac.in`;
-    const volEmail = `vol_${id}@iiita.ac.in`;
-    const extraVolEmail = `vol2_${id}@iiita.ac.in`;
+    const orgEmail = `org_${id}@gmail.com`;
+    const leadEmail = `lead_${id}@gmail.com`;
+    const volEmail = `vol_${id}@gmail.com`;
+    const extraVolEmail = `vol2_${id}@gmail.com`;
 
     // Seed users and event cleanly via API before exercising multi-user browser UI
     const orgReg = await request.post('/api/auth/register', {
@@ -64,7 +64,7 @@ test.describe('RBAC Boundaries & Real-Time Socket.IO Chat E2E', () => {
       // 1. Team Lead logs in via UI
       await leadPage.goto('/login');
       await leadPage.getByText("I'm a Team Lead").click();
-      await leadPage.locator('input[placeholder="yourname@iiita.ac.in"]').fill(leadEmail);
+      await leadPage.locator('input[placeholder="you@example.com"]').fill(leadEmail);
       await leadPage.locator('input[type="password"]').fill(password);
       await leadPage.getByRole('button', { name: 'Sign In' }).click();
       await expect(leadPage).toHaveURL(new RegExp(`/event/${event.id}/dashboard$`));
@@ -75,14 +75,14 @@ test.describe('RBAC Boundaries & Real-Time Socket.IO Chat E2E', () => {
 
       // Team Lead adds a volunteer to their own team via UI
       await leadPage.locator('.sidebar-nav').getByText('My Team').click();
-      await leadPage.locator('input[placeholder="volunteer@iiita.ac.in"]').fill(extraVolEmail);
+      await leadPage.locator('input[placeholder="volunteer@example.com"]').fill(extraVolEmail);
       await leadPage.getByRole('button', { name: '+ Add Volunteer' }).click();
       await expect(leadPage.getByText(`Extra Volunteer added to ${teamName}`)).toBeVisible();
 
       // 2. Volunteer logs in via UI in second browser context
       await volPage.goto('/login');
       await volPage.getByText("I'm a Volunteer").click();
-      await volPage.locator('input[placeholder="yourname@iiita.ac.in"]').fill(volEmail);
+      await volPage.locator('input[placeholder="you@example.com"]').fill(volEmail);
       await volPage.locator('input[type="password"]').fill(password);
       await volPage.getByRole('button', { name: 'Sign In' }).click();
       await expect(volPage).toHaveURL(new RegExp(`/event/${event.id}/dashboard$`));

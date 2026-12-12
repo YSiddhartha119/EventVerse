@@ -77,7 +77,7 @@ const TeamsPage = ({ event }) => {
         <form onSubmit={handleAddMember} style={{ display: 'flex', gap: '1rem', marginTop: '1rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div className="form-group" style={{ marginBottom: 0, flex: '1', minWidth: '200px' }}>
             <label>Email Address</label>
-            <input type="email" required className="form-control" value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})} />
+            <input type="email" required className="form-control" placeholder="member@example.com" value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})} />
           </div>
           <div className="form-group" style={{ marginBottom: 0, width: '150px' }}>
             <label>Role</label>

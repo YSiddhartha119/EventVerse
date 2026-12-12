@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { app } from '../../server/index.js';
+import { isValidEmailSyntax, verifyEmailDomain } from '../../server/utils/emailValidation.js';
 import { connectTestDb, resetTestDb, disconnectTestDb, registerUser } from './helpers/testEnv.js';
 
 beforeAll(async () => {
@@ -22,13 +23,13 @@ describe('Health & Auth API (/api/health, /api/auth/*, /api/me)', () => {
     expect(res.body).toEqual({ ok: true, db: 'connected' });
   });
 
-  describe('POST /api/auth/register — domain restrictions, schema & boundary checks', () => {
-    test('registers a valid @iiita.ac.in organizer and omits password hash from response', async () => {
+  describe('POST /api/auth/register — email validation, schema & boundary checks', () => {
+    test('registers valid emails across domains, normalizes whitespace/case, and omits password hash', async () => {
       const res = await request(app)
         .post('/api/auth/register')
         .send({
           name: 'Aarav Sharma',
-          email: 'Aarav.Sharma@iiita.ac.in',
+          email: '  Aarav.Sharma@Gmail.com  ',
           password: 'Password123!',
           globalRole: 'organizer',
         });
@@ -38,29 +39,79 @@ describe('Health & Auth API (/api/health, /api/auth/*, /api/me)', () => {
       expect(res.body.user).toEqual({
         id: expect.any(String),
         name: 'Aarav Sharma',
-        email: 'aarav.sharma@iiita.ac.in',
+        email: 'aarav.sharma@gmail.com',
         globalRole: 'organizer',
       });
       expect(res.body.user.password).toBeUndefined();
+
+      const orgEmailRes = await request(app)
+        .post('/api/auth/register')
+        .send({
+          name: 'Meera Nair',
+          email: 'meera@outlook.com',
+          password: 'Password123!',
+          globalRole: 'team_lead',
+        });
+      expect(orgEmailRes.status).toBe(201);
+      expect(orgEmailRes.body.user.email).toBe('meera@outlook.com');
     });
 
     test.each([
-      ['gmail.com', 'student@gmail.com'],
-      ['yahoo.com', 'external@yahoo.com'],
-      ['subdomain spoof', 'attacker@evil-iiita.ac.in'],
-      ['extra subdomain', 'user@sub.iiita.ac.in'],
-    ])('rejects non-@iiita.ac.in domain (%s) with 403', async (_label, email) => {
+      ['missing @', 'not-an-email'],
+      ['single-label host', 'user@localhost'],
+      ['consecutive dots', 'user..dots@gmail.com'],
+      ['leading dot', '.leading@gmail.com'],
+      ['hyphen edge domain', 'user@-bad.com'],
+      ['numeric TLD', 'user@domain.123'],
+      ['empty local part', '@gmail.com'],
+    ])('rejects malformed email syntax (%s) with 400', async (_label, email) => {
+      expect(isValidEmailSyntax(email)).toBe(false);
       const res = await request(app)
         .post('/api/auth/register')
         .send({
-          name: 'Outside User',
+          name: 'Invalid Email User',
           email,
           password: 'Password123!',
           globalRole: 'volunteer',
         });
 
-      expect(res.status).toBe(403);
-      expect(res.body.error).toMatch(/@iiita\.ac\.in/i);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/valid email/i);
+    });
+
+    test('verifies domain MX records and handles null-MX, ENOTFOUND, A-fallback, and transient errors', async () => {
+      const validMx = await verifyEmailDomain('gmail.com', {
+        resolver: { resolveMx: async () => [{ exchange: 'gmail-smtp-in.l.google.com', priority: 5 }] },
+      });
+      expect(validMx.valid).toBe(true);
+
+      const nullMx = await verifyEmailDomain('example.com', {
+        resolver: { resolveMx: async () => [{ exchange: '.', priority: 0 }] },
+      });
+      expect(nullMx.valid).toBe(false);
+
+      const missingDomain = await verifyEmailDomain('doesnotexist.invalid', {
+        resolver: {
+          resolveMx: async () => {
+            const err = new Error('not found');
+            err.code = 'ENOTFOUND';
+            throw err;
+          },
+        },
+      });
+      expect(missingDomain.valid).toBe(false);
+
+      const transientFailure = await verifyEmailDomain('gmail.com', {
+        resolver: {
+          resolveMx: async () => {
+            const err = new Error('timeout');
+            err.code = 'ETIMEOUT';
+            throw err;
+          },
+        },
+      });
+      expect(transientFailure.valid).toBe(true);
+      expect(transientFailure.skipped).toBe(true);
     });
 
     test('rejects missing name, malformed email, short password (<8 chars), and invalid role with 400', async () => {

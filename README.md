@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/YSiddhartha119/EventVerse/actions/workflows/ci.yml/badge.svg)](https://github.com/YSiddhartha119/EventVerse/actions/workflows/ci.yml)
 
-EventVerse is a real-time event coordination platform built to simplify the planning and execution of events for the **IIITA community**. Instead of relying on multiple communication platforms and spreadsheets, EventVerse provides one centralized workspace where organizers, team leads, and volunteers can coordinate efficiently.
+EventVerse is a real-time event coordination platform built to simplify the planning and execution of events for **teams and campus/organization communities**. Instead of relying on multiple communication platforms and spreadsheets, EventVerse provides one centralized workspace where organizers, team leads, and volunteers can coordinate efficiently.
 
 The application is intentionally minimal and focuses only on the essential workflows required to organize an event, delivering a clean, production-quality experience.
 
@@ -17,7 +17,7 @@ The application is intentionally minimal and focuses only on the essential workf
 - **Centralized Dashboard:** Real-time statistics, upcoming schedules, and latest announcements.
 - **Cloudinary Integration:** Seamless upload and storage of event banners directly from the client.
 - **Performance Optimized:** Includes in-memory key-value caching (NodeCache) to prevent database bottlenecks during high traffic.
-- **Community Restricted:** Registration is strictly locked to `@iiita.ac.in` domain emails.
+- **Email Validation:** Accepts any valid email address while enforcing RFC-style syntax checks and DNS MX domain verification (`VERIFY_EMAIL_MX`).
 
 ---
 
@@ -124,7 +124,7 @@ evals/
 tests/
 ├── api/
 │   ├── helpers/testEnv.js         # Isolated MongoDB (TEST_MONGO_URI or MongoMemoryServer) + cache reset
-│   ├── auth.test.js               # @iiita.ac.in domain gate, schema, JWT tampering & 401/403/409 checks
+│   ├── auth.test.js               # Valid-email syntax/MX checks, role-lock, schema, JWT tampering & 400/401/403/409 checks
 │   ├── rbac-and-events.test.js    # Organizer/Team Lead/Volunteer RBAC boundaries & channel isolation
 │   └── ops-agent.test.js          # Ops Agent plan/approve/reject API, concurrency idempotency & RBAC
 ├── e2e/

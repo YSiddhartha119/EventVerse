@@ -17,14 +17,33 @@ const Auth = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
     setError('');
-    
+
+    const cleanEmail = formData.email.trim();
+    if (!isLogin && !formData.name.trim()) {
+      setError('Full name is required.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(cleanEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (!isLogin && formData.password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    if (isLogin && !formData.password) {
+      setError('Password is required.');
+      return;
+    }
+
+    setLoading(true);
+
     try {
       const endpoint = isLogin ? '/auth/login' : '/auth/register';
       const body = isLogin 
-        ? { email: formData.email, password: formData.password, globalRole: role }
-        : { ...formData, globalRole: role };
+        ? { email: cleanEmail, password: formData.password, globalRole: role }
+        : { ...formData, name: formData.name.trim(), email: cleanEmail, globalRole: role };
         
       const res = await fetch(`/api${endpoint}`, {
         method: 'POST',
@@ -59,9 +78,9 @@ const Auth = () => {
       <div className="auth-container">
         <div className="auth-header">
           <h1>EventVerse</h1>
-          <p>IIITA Event Coordination Platform</p>
-          <p style={{ fontSize: '0.85rem', marginTop: '0.5rem', color: 'rgba(255,255,255,0.4)', fontStyle: 'italic' }}>
-            Sign up &amp; sign in with your @iiita.ac.in email
+          <p>Real-Time Event Coordination &amp; AI Operations</p>
+          <p style={{ fontSize: '0.85rem', marginTop: '0.5rem', color: 'rgba(255,255,255,0.45)', fontStyle: 'italic' }}>
+            Sign up &amp; sign in with any valid email address
           </p>
         </div>
         <div className="role-picker">
@@ -99,7 +118,7 @@ const Auth = () => {
         <h2>{isLogin ? 'Welcome Back' : 'Create Account'}</h2>
         {error && <div className="error-msg">{error}</div>}
         
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           {!isLogin && (
             <div className="form-group">
               <label>Full Name</label>
@@ -118,13 +137,15 @@ const Auth = () => {
               type="email" 
               className="form-control" 
               required
-              placeholder="yourname@iiita.ac.in"
+              placeholder="you@example.com"
               value={formData.email}
               onChange={e => setFormData({...formData, email: e.target.value})}
             />
-            <small style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.8rem', marginTop: '0.3rem', display: 'block' }}>
-              Only @iiita.ac.in addresses are accepted
-            </small>
+            {!isLogin && (
+              <small style={{ color: 'rgba(255,255,255,0.45)', fontSize: '0.8rem', marginTop: '0.3rem', display: 'block' }}>
+                Use any valid email with an active mail domain (e.g., Gmail, Outlook, org email)
+              </small>
+            )}
           </div>
           <div className="form-group">
             <label>Password</label>

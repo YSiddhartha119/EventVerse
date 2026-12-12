@@ -85,11 +85,11 @@ const TeamMembersPage = ({ event }) => {
           style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end', flexWrap: 'wrap' }}
         >
           <div className="form-group" style={{ flex: 1, minWidth: '220px', marginBottom: 0 }}>
-            <label>Volunteer's IIITA Email</label>
+            <label>Volunteer Email</label>
             <input
               type="email"
               className="form-control"
-              placeholder="volunteer@iiita.ac.in"
+              placeholder="volunteer@example.com"
               required
               value={email}
               onChange={e => setEmail(e.target.value)}

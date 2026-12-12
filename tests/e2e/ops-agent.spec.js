@@ -9,9 +9,9 @@ test.describe('Ops Agent NL-to-Workflow & Guardrails E2E', () => {
   }) => {
     const id = uniqueSuffix();
     const password = 'Password123!';
-    const orgEmail = `ops_org_${id}@iiita.ac.in`;
-    const vol1Email = `ops_vol1_${id}@iiita.ac.in`;
-    const vol2Email = `ops_vol2_${id}@iiita.ac.in`;
+    const orgEmail = `ops_org_${id}@gmail.com`;
+    const vol1Email = `ops_vol1_${id}@gmail.com`;
+    const vol2Email = `ops_vol2_${id}@gmail.com`;
     const today = new Date().toISOString().split('T')[0];
 
     const orgReg = await request.post('/api/auth/register', {
@@ -57,7 +57,7 @@ test.describe('Ops Agent NL-to-Workflow & Guardrails E2E', () => {
     // Log in via UI as Organizer
     await page.goto('/login');
     await page.getByText("I'm an Organizer").click();
-    await page.locator('input[placeholder="yourname@iiita.ac.in"]').fill(orgEmail);
+    await page.locator('input[placeholder="you@example.com"]').fill(orgEmail);
     await page.locator('input[type="password"]').fill(password);
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(page).toHaveURL(new RegExp(`/event/${event.id}/dashboard$`));
@@ -97,8 +97,8 @@ test.describe('Ops Agent NL-to-Workflow & Guardrails E2E', () => {
   }) => {
     const id = uniqueSuffix();
     const password = 'Password123!';
-    const orgEmail = `guard_org_${id}@iiita.ac.in`;
-    const volEmail = `guard_vol_${id}@iiita.ac.in`;
+    const orgEmail = `guard_org_${id}@gmail.com`;
+    const volEmail = `guard_vol_${id}@gmail.com`;
 
     const orgReg = await request.post('/api/auth/register', {
       data: { name: 'Guard Org', email: orgEmail, password, globalRole: 'organizer' },
@@ -122,7 +122,7 @@ test.describe('Ops Agent NL-to-Workflow & Guardrails E2E', () => {
 
     await page.goto('/login');
     await page.getByText("I'm a Volunteer").click();
-    await page.locator('input[placeholder="yourname@iiita.ac.in"]').fill(volEmail);
+    await page.locator('input[placeholder="you@example.com"]').fill(volEmail);
     await page.locator('input[type="password"]').fill(password);
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(page).toHaveURL(new RegExp(`/event/${event.id}/dashboard$`));

@@ -14,6 +14,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getPublicToolRegistry } from './tools/eventTools.js';
 import {
+  isValidEmailSyntax,
+  normalizeEmail,
+  validateEmailForSignup,
+} from './utils/emailValidation.js';
+import {
   createAgentPlan,
   approveAgentPlan,
   rejectAgentPlan,
@@ -273,30 +278,26 @@ app.get('/api/cloudinary-ping', async (_req, res) => {
 });
 
 // ── Auth ───────────────────────────────────────────────────────────────────────
-const ALLOWED_DOMAIN = 'iiita.ac.in';
-
 app.post('/api/auth/register', async (req, res) => {
   try {
     const { name, email, password, globalRole } = req.body;
     if (!name?.trim())                        return res.status(400).json({ error: 'Name is required.' });
-    if (!email?.includes('@'))                return res.status(400).json({ error: 'Valid email is required.' });
+    if (!isValidEmailSyntax(email))           return res.status(400).json({ error: 'Please enter a valid email address.' });
     if (!password || password.length < 8)    return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     if (!ROLES.includes(globalRole))          return res.status(400).json({ error: 'Invalid role.' });
 
-    // ── IIITA community restriction ──────────────────────────────────────────
-    const emailDomain = email.toLowerCase().split('@')[1];
-    if (emailDomain !== ALLOWED_DOMAIN) {
-      return res.status(403).json({
-        error: `Registration is restricted to @${ALLOWED_DOMAIN} email addresses only.`,
-      });
+    const emailCheck = await validateEmailForSignup(email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ error: emailCheck.reason });
     }
 
-    const exists = await User.exists({ email: email.toLowerCase() });
+    const normalizedEmail = emailCheck.email;
+    const exists = await User.exists({ email: normalizedEmail });
     if (exists) return res.status(409).json({ error: 'Email already registered.' });
 
     const user = await User.create({
       name: name.trim(),
-      email: email.toLowerCase(),
+      email: normalizedEmail,
       password: await bcrypt.hash(password, 12),
       globalRole,
     });
@@ -313,7 +314,7 @@ app.post('/api/auth/login', async (req, res) => {
     if (requestedRole && !ROLES.includes(requestedRole)) {
       return res.status(400).json({ error: 'Invalid role.' });
     }
-    const user = await User.findOne({ email: email?.toLowerCase() });
+    const user = await User.findOne({ email: normalizeEmail(email) });
     if (!user || !(await bcrypt.compare(password ?? '', user.password))) {
       return res.status(401).json({ error: 'Incorrect email or password.' });
     }
@@ -449,7 +450,7 @@ app.post('/api/events/:eventId/members', auth, eventAccess, async (req, res) => 
     }
 
     const { email, role, teamName } = req.body;
-    if (!email?.includes('@'))               return res.status(400).json({ error: 'Valid email is required.' });
+    if (!isValidEmailSyntax(email))          return res.status(400).json({ error: 'Valid email is required.' });
     if (!MEMBER_ROLES.includes(role))        return res.status(400).json({ error: 'Role must be team_lead or volunteer.' });
     if (!teamName?.trim())                   return res.status(400).json({ error: 'Team name is required.' });
 
@@ -463,7 +464,7 @@ app.post('/api/events/:eventId/members', auth, eventAccess, async (req, res) => 
       }
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() });
+    const user = await User.findOne({ email: normalizeEmail(email) });
     if (!user) return res.status(404).json({ error: 'User not found. Ask them to register first.' });
     if (sid(user._id) === sid(req.event.ownerId))
       return res.status(409).json({ error: 'That user is the event organizer.' });

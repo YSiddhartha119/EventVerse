@@ -9,23 +9,23 @@ test.describe('Authentication & Organizer Onboarding E2E', () => {
     await expect(page.getByRole('heading', { name: 'EventVerse' })).toBeVisible();
   });
 
-  test('blocks non-@iiita.ac.in email registration in the UI', async ({ page }) => {
+  test('blocks malformed email registration in the UI', async ({ page }) => {
     await page.goto('/login');
     await page.getByText("I'm an Organizer").click();
     await page.getByRole('button', { name: 'Sign Up' }).click();
 
     await page.locator('.form-group:has(label:text-is("Full Name")) input').fill('External User');
-    await page.locator('input[placeholder="yourname@iiita.ac.in"]').fill('external@gmail.com');
+    await page.locator('input[placeholder="you@example.com"]').fill('invalid@localhost');
     await page.locator('input[type="password"]').fill('Password123!');
     await page.getByRole('button', { name: 'Create Account' }).click();
 
-    await expect(page.locator('.error-msg')).toContainText('@iiita.ac.in');
+    await expect(page.locator('.error-msg')).toContainText(/valid email/i);
     await expect(page).toHaveURL(/\/login$/);
   });
 
-  test('registers an @iiita.ac.in organizer and creates a new event end-to-end', async ({ page }) => {
+  test('registers an organizer with a standard email and creates a new event end-to-end', async ({ page }) => {
     const id = uniqueSuffix();
-    const email = `e2e_org_${id}@iiita.ac.in`;
+    const email = `e2e_org_${id}@gmail.com`;
     const eventTitle = `Aparoksha Tech Fest ${id}`;
 
     await page.goto('/login');
@@ -33,7 +33,7 @@ test.describe('Authentication & Organizer Onboarding E2E', () => {
     await page.getByRole('button', { name: 'Sign Up' }).click();
 
     await page.locator('.form-group:has(label:text-is("Full Name")) input').fill('E2E Organizer');
-    await page.locator('input[placeholder="yourname@iiita.ac.in"]').fill(email);
+    await page.locator('input[placeholder="you@example.com"]').fill(email);
     await page.locator('input[type="password"]').fill('Password123!');
     await page.getByRole('button', { name: 'Create Account' }).click();
 
@@ -53,7 +53,7 @@ test.describe('Authentication & Organizer Onboarding E2E', () => {
 
   test('blocks signing in as Volunteer with Organizer credentials', async ({ page, request }) => {
     const id = uniqueSuffix();
-    const email = `e2e_role_lock_${id}@iiita.ac.in`;
+    const email = `e2e_role_lock_${id}@gmail.com`;
 
     const regRes = await request.post('/api/auth/register', {
       data: {
@@ -68,7 +68,7 @@ test.describe('Authentication & Organizer Onboarding E2E', () => {
     await page.goto('/login');
     await page.getByText("I'm a Volunteer").click();
 
-    await page.locator('input[placeholder="yourname@iiita.ac.in"]').fill(email);
+    await page.locator('input[placeholder="you@example.com"]').fill(email);
     await page.locator('input[type="password"]').fill('Password123!');
     await page.getByRole('button', { name: 'Sign In' }).click();
 
