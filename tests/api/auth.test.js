@@ -79,18 +79,46 @@ describe('Health & Auth API (/api/health, /api/auth/*, /api/me)', () => {
       expect(res.body.error).toMatch(/valid email/i);
     });
 
-    test('verifies domain MX records and handles null-MX, ENOTFOUND, A-fallback, and transient errors', async () => {
+    test('blocks disposable/typo domains on register and verifies DNS MX + DoH fallback logic', async () => {
+      const typoRes = await request(app).post('/api/auth/register').send({
+        name: 'Typo Domain User',
+        email: 'student@gmial.com',
+        password: 'Password123!',
+        globalRole: 'volunteer',
+      });
+      expect(typoRes.status).toBe(400);
+      expect(typoRes.body.error).toMatch(/gmail\.com/i);
+
+      const disposableRes = await request(app).post('/api/auth/register').send({
+        name: 'Disposable User',
+        email: 'throwaway@mailinator.com',
+        password: 'Password123!',
+        globalRole: 'volunteer',
+      });
+      expect(disposableRes.status).toBe(400);
+
       const validMx = await verifyEmailDomain('gmail.com', {
         resolver: { resolveMx: async () => [{ exchange: 'gmail-smtp-in.l.google.com', priority: 5 }] },
       });
       expect(validMx.valid).toBe(true);
 
-      const nullMx = await verifyEmailDomain('example.com', {
+      const nullMx = await verifyEmailDomain('nullmx.org', {
         resolver: { resolveMx: async () => [{ exchange: '.', priority: 0 }] },
       });
       expect(nullMx.valid).toBe(false);
 
-      const missingDomain = await verifyEmailDomain('doesnotexist.invalid', {
+      const noMxData = await verifyEmailDomain('webonly.org', {
+        resolver: {
+          resolveMx: async () => {
+            const err = new Error('no mx');
+            err.code = 'ENODATA';
+            throw err;
+          },
+        },
+      });
+      expect(noMxData.valid).toBe(false);
+
+      const missingDomain = await verifyEmailDomain('doesnotexist.com', {
         resolver: {
           resolveMx: async () => {
             const err = new Error('not found');
@@ -101,7 +129,7 @@ describe('Health & Auth API (/api/health, /api/auth/*, /api/me)', () => {
       });
       expect(missingDomain.valid).toBe(false);
 
-      const transientFailure = await verifyEmailDomain('gmail.com', {
+      const dohFallbackReject = await verifyEmailDomain('typo-unknown-xyz.com', {
         resolver: {
           resolveMx: async () => {
             const err = new Error('timeout');
@@ -109,9 +137,22 @@ describe('Health & Auth API (/api/health, /api/auth/*, /api/me)', () => {
             throw err;
           },
         },
+        fetchFn: async () => ({ ok: true, json: async () => ({ Status: 3 }) }),
       });
-      expect(transientFailure.valid).toBe(true);
-      expect(transientFailure.skipped).toBe(true);
+      expect(dohFallbackReject.valid).toBe(false);
+
+      const offlineFallback = await verifyEmailDomain('gmail.com', {
+        resolver: {
+          resolveMx: async () => {
+            const err = new Error('timeout');
+            err.code = 'ETIMEOUT';
+            throw err;
+          },
+        },
+        fetchFn: null,
+      });
+      expect(offlineFallback.valid).toBe(true);
+      expect(offlineFallback.skipped).toBe(true);
     });
 
     test('rejects missing name, malformed email, short password (<8 chars), and invalid role with 400', async () => {

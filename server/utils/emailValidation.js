@@ -4,6 +4,40 @@ const LOCAL_PART_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/;
 const DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const TLD_RE = /^[a-z]{2,63}$/;
 
+const RESERVED_OR_DISPOSABLE_DOMAINS = new Set([
+  'example.com',
+  'example.org',
+  'example.net',
+  'test.com',
+  'localhost.com',
+  'mailinator.com',
+  'tempmail.com',
+  'temp-mail.org',
+  '10minutemail.com',
+  'guerrillamail.com',
+  'yopmail.com',
+  'trashmail.com',
+  'fakeinbox.com',
+  'sharklasers.com',
+  'dispostable.com',
+  'getnada.com',
+]);
+
+const COMMON_DOMAIN_TYPOS = {
+  'gamil.com': 'gmail.com',
+  'gmial.com': 'gmail.com',
+  'gmai.com': 'gmail.com',
+  'gnail.com': 'gmail.com',
+  'gmail.co': 'gmail.com',
+  'yaho.com': 'yahoo.com',
+  'yahho.com': 'yahoo.com',
+  'yhaoo.com': 'yahoo.com',
+  'outllok.com': 'outlook.com',
+  'outlok.com': 'outlook.com',
+  'hotmial.com': 'hotmail.com',
+  'hotmal.com': 'hotmail.com',
+};
+
 const TRANSIENT_DNS_CODES = new Set([
   'EAI_AGAIN',
   'ETIMEOUT',
@@ -51,6 +85,26 @@ export function isValidEmailSyntax(rawEmail) {
   return TLD_RE.test(tld);
 }
 
+/**
+ * Reject known typo, reserved, and disposable email domains locally before DNS lookup.
+ */
+export function checkDomainPolicy(domain) {
+  const cleanDomain = String(domain || '').trim().toLowerCase();
+  if (cleanDomain.endsWith('.invalid') || cleanDomain.endsWith('.local') || cleanDomain.endsWith('.test') || cleanDomain.endsWith('.example')) {
+    return { valid: false, reason: 'Please use a real, active email domain.' };
+  }
+  if (COMMON_DOMAIN_TYPOS[cleanDomain]) {
+    return {
+      valid: false,
+      reason: `Unrecognized email domain "${cleanDomain}". Did you mean "${COMMON_DOMAIN_TYPOS[cleanDomain]}"?`,
+    };
+  }
+  if (RESERVED_OR_DISPOSABLE_DOMAINS.has(cleanDomain)) {
+    return { valid: false, reason: 'Disposable or placeholder email domains are not allowed.' };
+  }
+  return { valid: true };
+}
+
 async function withTimeout(promise, ms) {
   let timer;
   try {
@@ -69,12 +123,46 @@ async function withTimeout(promise, ms) {
   }
 }
 
+async function lookupMxViaDoh(domain, fetchFn, timeoutMs) {
+  if (typeof fetchFn !== 'function') return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetchFn(
+      `https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`,
+      { headers: { Accept: 'application/dns-json' }, signal: controller.signal }
+    );
+    if (!resp.ok) return null;
+    const json = await resp.json();
+    if (json.Status === 3) {
+      return { valid: false, reason: 'Email domain does not exist. Please check for typos.' };
+    }
+    const answers = Array.isArray(json.Answer) ? json.Answer : [];
+    const hasMx = answers.some(a => {
+      if (a?.type !== 15 || typeof a.data !== 'string') return false;
+      const parts = a.data.trim().split(/\s+/);
+      const exchange = parts[parts.length - 1] || '';
+      return Boolean(exchange && exchange !== '.');
+    });
+    if (!hasMx) {
+      return { valid: false, reason: 'Email domain has no active mail server (MX) records.' };
+    }
+    return { valid: true, method: 'doh_mx' };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Verify via DNS MX records (with A-record fallback on ENODATA) that an email's
- * domain exists and accepts email. Gracefully bypasses transient offline/DNS errors
- * so temporary network issues never lock out legitimate users.
+ * Verify strictly via DNS MX records (with DNS-over-HTTPS fallback when UDP DNS fails)
+ * that an email's domain exists and accepts incoming email.
  */
-export async function verifyEmailDomain(domain, { resolver = dns, timeoutMs = 2500 } = {}) {
+export async function verifyEmailDomain(domain, { resolver = dns, fetchFn = globalThis.fetch, timeoutMs = 2500 } = {}) {
+  const policy = checkDomainPolicy(domain);
+  if (!policy.valid) return policy;
+
   try {
     const records = await withTimeout(resolver.resolveMx(domain), timeoutMs);
     const hasMailServer =
@@ -91,39 +179,35 @@ export async function verifyEmailDomain(domain, { resolver = dns, timeoutMs = 25
     }
 
     if (err?.code === 'ENODATA') {
-      // RFC 5321 fallback: check A record if no explicit MX record exists
-      try {
-        const aRecords = await withTimeout(resolver.resolve4(domain), timeoutMs);
-        if (Array.isArray(aRecords) && aRecords.length > 0) {
-          return { valid: true, method: 'a_fallback' };
-        }
-        return { valid: false, reason: 'Email domain has no active mail server records.' };
-      } catch (aErr) {
-        if (aErr?.code === 'ENOTFOUND' || aErr?.code === 'ENODATA') {
-          return { valid: false, reason: 'Email domain has no active mail server records.' };
-        }
-        if (TRANSIENT_DNS_CODES.has(aErr?.code)) {
-          return { valid: true, skipped: true, reason: aErr.code };
-        }
-      }
+      return { valid: false, reason: 'Email domain has no active mail server (MX) records.' };
     }
 
     if (TRANSIENT_DNS_CODES.has(err?.code)) {
+      const dohResult = await lookupMxViaDoh(domain, fetchFn, timeoutMs);
+      if (dohResult) return dohResult;
       return { valid: true, skipped: true, reason: err.code };
     }
 
+    const dohResult = await lookupMxViaDoh(domain, fetchFn, timeoutMs);
+    if (dohResult) return dohResult;
     return { valid: true, skipped: true, reason: err?.code || 'DNS_CHECK_SKIPPED' };
   }
 }
 
 /**
  * Complete email validation helper for registration endpoints.
- * Enforces strict syntax always, and checks DNS MX records unless disabled or running in test mode.
+ * Enforces strict syntax + domain policy always, and verifies DNS MX records unless disabled or running in test mode.
  */
 export async function validateEmailForSignup(rawEmail, options = {}) {
   const email = normalizeEmail(rawEmail);
   if (!isValidEmailSyntax(email)) {
     return { valid: false, email, reason: 'Please enter a valid email address.' };
+  }
+
+  const domain = email.split('@')[1];
+  const policy = checkDomainPolicy(domain);
+  if (!policy.valid) {
+    return { valid: false, email, reason: policy.reason };
   }
 
   const shouldCheckMx =
@@ -132,10 +216,9 @@ export async function validateEmailForSignup(rawEmail, options = {}) {
       (process.env.VERIFY_EMAIL_MX !== 'false' && process.env.NODE_ENV !== 'test'));
 
   if (!shouldCheckMx) {
-    return { valid: true, email, method: 'syntax' };
+    return { valid: true, email, method: 'policy_and_syntax' };
   }
 
-  const domain = email.split('@')[1];
   const mxResult = await verifyEmailDomain(domain, options);
   if (!mxResult.valid) {
     return { valid: false, email, reason: mxResult.reason };
